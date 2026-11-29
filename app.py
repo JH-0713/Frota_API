@@ -1276,7 +1276,7 @@ def delete_ordem_servico(var_id):
         return jsonify({'msg': str(e)}), 500
 
 
-@app.route('/delete_ordem_itens<var_id>', methods=['DELETE'])
+@app.route('/delete_ordem_itens/<var_id>', methods=['DELETE'])
 def delete_ordem_itens(var_id):
     delete = select(Ordem_Itens).where(Ordem_Itens.id_lista == int(var_id))
     result = db_session.execute(delete).scalar_one_or_none()
@@ -1319,18 +1319,23 @@ def pesquisar_viatura():
     prefixo = dados.get('prefixo')
     if not prefixo:
         return jsonify({"msg": "Prefixo não encontrado"}), 400
+
+    prefixo = prefixo.strip().upper()
+
+    if not prefixo.startswith('VTR-'):
+        prefixo = "VTR-" + prefixo
+
     db = db_session()
     try:
-        busca = select(Viatura).where(Viatura.prefixo == f"VTR-{prefixo}")
+        busca = select(Viatura).where(Viatura.prefixo.ilike(f'%{prefixo}%'))
         rastreio = db.execute(busca).scalars()
         if not rastreio:
-            return jsonify("Nenhuma viatura encontrada"), 400
+            return jsonify({"msg":"Nenhuma viatura encontrada"}), 400
 
         lista = []
-        for r, in rastreio:
+        for r in rastreio:
             lista.append(r.serialize())
 
-        db.commit()
         return jsonify(lista), 200
 
     except Exception as e:
@@ -1373,4 +1378,4 @@ def enumerar_rota(s=None):
 
 
 if __name__ == '__main__':
-    app.run(debug=True, port=enumerar_rota(1), host='0.0.0.0')
+    app.run(debug=True, port=enumerar_rota(), host='0.0.0.0')
