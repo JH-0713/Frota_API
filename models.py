@@ -2,7 +2,8 @@ from sqlalchemy import create_engine, Column, Integer, String, DateTime, func, F
 from sqlalchemy.orm import sessionmaker, declarative_base, scoped_session, relationship
 from werkzeug.security import generate_password_hash, check_password_hash
 
-engine = create_engine('mysql+pymysql://root:senaisp@localhost:3306/banco_frota', pool_size=10, max_overflow=20)
+
+engine = create_engine('mysql+pymysql://dbeaver:senaisp@127.0.0.1:3306/banco_frota', pool_size=10, max_overflow=20)
 
 Base = declarative_base()
 db_session = scoped_session(sessionmaker(bind=engine))
@@ -179,9 +180,9 @@ class Ordem_Servico(Base):
     data_abertura = Column(DateTime, nullable=False, default=func.now())
     data_fechamento = Column(DateTime)
     tipo_manutencao = Column(Enum('preventiva','corretiva'), nullable=False)
+    descricao = Column(Text)
     status_os = Column(Enum('andamento','concluida'), nullable=False)
     custo_total = Column(Float, nullable=False)
-
     viatura = relationship("Viatura", back_populates="ordens_servico")
     policial = relationship("Policial", back_populates="ordens_servico")
     ordem_itens = relationship("Ordem_Itens", back_populates="ordem")
@@ -194,6 +195,7 @@ class Ordem_Servico(Base):
             "data_abertura": self.data_abertura,
             "data_fechamento": self.data_fechamento,
             "tipo_manutencao": self.tipo_manutencao,
+            "descricao": self.descricao,
             "status_os": self.status_os,
             "custo_total": self.custo_total,
 

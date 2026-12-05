@@ -770,22 +770,42 @@ def post_checklist():
 
 @app.route('/post_ordem_servico', methods=['POST'])
 def post_ordem_servico():
-    dados = request.get_json()
+    dados = request.get_json(silent=True)
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
+
     viatura_id = dados.get('viatura_id')
     policial_id = dados.get('policial_id')
     tipo_manutencao = dados.get('tipo_manutencao')
-    status_os = dados.get('status_os')
-    custo_total = dados.get('custo_total')
+    status_os = dados.get('status_os', 'andamento')
+    descricao = (dados.get('descricao') or '').strip() or None
 
-    if not viatura_id or not policial_id or not tipo_manutencao or not status_os or not custo_total:
+    # custo_total precisa ser lido e convertido ANTES de ser usado
+    try:
+        custo_total = float(dados.get('custo_total'))
+    except (TypeError, ValueError):
+        return jsonify({'msg': "Custo inválido"}), 400
+
+    if not viatura_id or not policial_id or not tipo_manutencao or not status_os or custo_total <= 0:
         return jsonify({'msg': "Credenciais invalidas"}), 400
 
+    if tipo_manutencao not in ('preventiva', 'corretiva'):
+        return jsonify({'msg': "Tipo de manutenção inválido"}), 400
+
     try:
-        new_p = Ordem_Servico(viatura_id=viatura_id, policial_id=policial_id, tipo_manutencao=tipo_manutencao,
-                              status_os=status_os)
+        new_p = Ordem_Servico(viatura_id=int(viatura_id),
+                              policial_id=int(policial_id),
+                              tipo_manutencao=tipo_manutencao,
+                              status_os=status_os,
+                              custo_total=custo_total,
+                              descricao=descricao)
         db_session.add(new_p)
+
+        # opcional: marca a viatura como em oficina
+        viatura = db_session.get(Viatura, int(viatura_id))
+        if viatura:
+            viatura.status_atual = 'oficina'
+
         db_session.commit()
 
         info = {
