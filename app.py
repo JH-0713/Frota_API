@@ -5,28 +5,29 @@ from models import Policial, db_session, Viatura, Checklist_Turno, Itens_Manuten
 import os
 from dotenv import load_dotenv
 # gera token
-from flask_jwt_extended import JWTManager, create_access_token, jwt_required, get_jwt_identity, get_jwt
+from flask_jwt_extended import JWTManager, create_access_token, jwt_required, get_jwt_identity, get_jwt, \
+    verify_jwt_in_request
 import random
+from datetime import timedelta
+from flask_pydantic_spec import FlaskPydanticSpec,Request,Response
+from functools import wraps
+from schemas import *
+
 
 load_dotenv()
 
 app = Flask(__name__)
-# definir a senha, em produção colocar em local seguro
 app.config["SECRET_KEY"] = os.getenv("SECRET_KEY")
 app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY", "dev-secret-change-me")
+app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(minutes=30)
+app.config["JWT_TOKEN_LOCATION"] = ["headers"]
 jwt = JWTManager(app)
 
-# previne gargalo "too many connections"
-"""
-    ### @app.teardown_appcontext (O Zelador)
-    ### Para que serve: 
-    Fechar conexões de banco de dados, limpar memória temporária, fechar arquivos abertos. 
-    Ele evita o temido Memory Leak (Vazamento de Memória).
-    ### Curiosidade: 
-    Como estamos usando o Flask-SQLAlchemy, você nunca precisará escrever esse comando na mão para o banco de dados. 
-    A biblioteca já injeta um teardown_appcontext invisível no seu app que faz db.session.remove() automaticamente.
-"""
-
+spec = FlaskPydanticSpec(
+    "flask",
+    title="API de Gerenciamento de Frota",
+    version="1.0.0"
+)
 
 def gerar_codigo(tipo='nenhum', contagem=0):
     lista_codigo = []
@@ -41,37 +42,111 @@ def gerar_codigo(tipo='nenhum', contagem=0):
     elif tipo.upper() == 'VTR':
         return "VTR-" + variavel
 
-
 @app.teardown_appcontext
 def shutdown_session(exception=None):
     db_session.remove()
 
+def role_required(papel_exigido):
+    def decorator(f):
+
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+
+            verify_jwt_in_request()
+
+            id_policial = int(get_jwt_identity())
+
+            policial = db_session.get(
+                Policial, id_policial
+            )
+
+            if not policial:
+                return jsonify({
+                    "msg": "Policial não encontrado"
+                }), 401
+
+            if policial.papel != papel_exigido:
+                return jsonify({
+                    "msg": "Acesso negado"
+                }), 403
+
+            return f(*args, **kwargs)
+
+        return decorated_function
+
+    return decorator
+
+@jwt.unauthorized_loader
+def token_ausente(motivo):
+
+    return jsonify({
+        "msg": "Token não informado"
+    }), 401
+
+@jwt.invalid_token_loader
+def token_invalido(motivo):
+
+    return jsonify({
+        "msg": "Token invalido"
+    }), 401
+
+@jwt.expired_token_loader
+def token_expirado(jwt_header, jwt_payload):
+
+    return jsonify({
+        "msg": "Token expirado"
+    }), 401
 
 @app.route('/get_policiais', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaPoliciais,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Policiais"]
+)
 def get_policiais():
     """
-      **API para Consulta de Policiais**
+    **API para Consulta de Policiais**
 
-      ### Endpoint:
-      GET /get_policiais
+    ### Endpoint:
+    GET /get_policiais
 
-      ### Parametros de Entrada:
-      Não possui parâmetros de entrada.
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
 
-      ### Respostas (JSON):
-      * **200 OK:** Lista de policiais retornada com sucesso.
-        ```json
-        [
-            {
-                "id_policial": 1,
-                "nome": "string",
-                "email": "string",
-                "senha": "string",
-                "cargo_patente": "string",
-                "matricula": "string"
-            }
-        ]
-        ```
+    ### Respostas (JSON):
+    * **200 OK:** Lista retornada com sucesso.
+      ```json
+      [
+          {
+              "id_policial": 1,
+              "nome": "string",
+              "email": "string",
+              "cargo_patente": "string",
+              "matricula": "string",
+              "papel": "usuario"
+          }
+      ]
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: o serialize atual inclui o hash da senha no objeto policial. O campo foi omitido do exemplo por segurança; remova-o do retorno real antes de validar a resposta.
+
+    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
     """
     db = db_session()
     try:
@@ -86,36 +161,59 @@ def get_policiais():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/get_viaturas', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaViaturas,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Viaturas"]
+)
 def get_viaturas():
     """
-          **API para Consulta de Viaturas**
+    **API para Consulta de Viaturas**
 
-          ### Endpoint:
-          GET /get_viaturas
+    ### Endpoint:
+    GET /get_viaturas
 
-          ### Parametros de Entrada:
-          Não possui parâmetros de entrada.
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
 
-          ### Respostas (JSON):
-          * **200 OK:** Lista de viaturas retornada com sucesso.
-            ```json
-            [
-                {
-                    "id_viatura": 1,
-                    "modelo": "string",
-                    "ano": "string",
-                    "placa": "string",
-                    "prefixo": "string",
-                    "km_atual": "float",
-                    "status_atual": "string"
-                }
-            ]
-            ```
-        """
+    ### Respostas (JSON):
+    * **200 OK:** Lista retornada com sucesso.
+      ```json
+      [
+          {
+              "id_viatura": 1,
+              "placa": "string",
+              "ano": "string",
+              "km_atual": 100.0,
+              "prefixo": "string",
+              "modelo": "string",
+              "status_atual": "disponivel"
+          }
+      ]
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    """
     db = db_session()
     try:
         sql_v = select(Viatura)
@@ -130,34 +228,79 @@ def get_viaturas():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
+
+@app.route('/get_count_viatura/<string:var_status>', methods=['GET'])
+@jwt_required()
+def get_count_viatura(var_status):
+    db = db_session()
+    try:
+        # faz a contagem de checklists
+        viatura_banco = select(func.count(Viatura.status_atual)).where(Viatura.status_atual == var_status)
+        result_viat = db.execute(viatura_banco).scalar()
+
+        if result_viat == None:
+            result_viat = 0
+
+        if not result_viat and result_viat != None:
+            return jsonify({'msg': "Credenciais invalidas"}), 400
+
+        return jsonify(result_viat), 200
+
+    except Exception as e:
+        db_session.rollback()
+        print(f'Error: {str(e)}')
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/get_itens', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaItens,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Itens de Manutenção"]
+)
 def get_itens():
     """
-          **API para Consulta de Itens de Manutenção**
+    **API para Consulta de Itens de Manutenção**
 
-          ### Endpoint:
-          GET /get_itens
+    ### Endpoint:
+    GET /get_itens
 
-          ### Parametros de Entrada:
-          Não possui parâmetros de entrada.
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
 
-          ### Respostas (JSON):
-          * **200 OK:** Lista de itens retornada com sucesso.
-            ```json
-            [
-                {
-                    "id_item": 1,
-                    "nome_item": "string",
-                    "descricao": "string",
-                    "categoria_falha": "string",
-                    "valor_unitario": "float"
-                }
-            ]
-            ```
-        """
+    ### Respostas (JSON):
+    * **200 OK:** Lista retornada com sucesso.
+      ```json
+      [
+          {
+              "id_item": 1,
+              "nome_item": "string",
+              "descricao": "string",
+              "categoria": "string",
+              "valor_unitario": 100.0
+          }
+      ]
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    """
     db = db_session()
     try:
         sql_i = select(Itens_Manutencao)
@@ -172,37 +315,82 @@ def get_itens():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/get_checklist', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaChecklists,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Checklists"]
+)
 def get_checklist():
     """
-          **API para Consulta de Checklists**
+    **API para Consulta de Checklists**
 
-          ### Endpoint:
-          GET /get_checklist
+    ### Endpoint:
+    GET /get_checklist
 
-          ### Parametros de Entrada:
-          Não possui parâmetros de entrada.
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
 
-          ### Respostas (JSON):
-          * **200 OK:** Lista de checklists retornada com sucesso.
-            ```json
-            [
-                {
-                    "id_checklist": 1,
-                    "data_hora": "1",
-                    "nivel_oleo": "string",
-                    "status_pneu": "string",
-                    "relatorio_problema": "string",
-                    "km_abertura": "float",
-                    "policial_id": "integre",
-                    "viatura_id": "integre"
-                }
-            ]
-            ```
-        """
+    ### Respostas (JSON):
+    * **200 OK:** Lista retornada com sucesso.
+      ```json
+      [
+          {
+              "id_checklist": 1,
+              "viatura": {
+                  "id_viatura": 1,
+                  "placa": "string",
+                  "ano": "string",
+                  "km_atual": 100.0,
+                  "prefixo": "string",
+                  "modelo": "string",
+                  "status_atual": "disponivel"
+              },
+              "policial": {
+                  "id_policial": 1,
+                  "nome": "string",
+                  "email": "string",
+                  "cargo_patente": "string",
+                  "matricula": "string",
+                  "papel": "usuario"
+              },
+              "data_hora": "Wed, 02 Dec 2026 12:00:00 GMT",
+              "nivel_oleo": "alto",
+              "status_pneu": "ok",
+              "giroflex": "ok",
+              "sirene": "ok",
+              "radio": "ok",
+              "kit_emergencia": "ok",
+              "km_abertura": 100.0,
+              "relatorio_problema": "nenhum",
+              "status_check": "abertura"
+          }
+      ]
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: o serialize atual inclui o hash da senha no objeto policial. O campo foi omitido do exemplo por segurança; remova-o do retorno real antes de validar a resposta.
+
+    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    """
     db = db_session()
     try:
         checklist_banco = select(Checklist_Turno)
@@ -216,16 +404,55 @@ def get_checklist():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {str(e)}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/get_count_check/<var_id>', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ContagemChecklist,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem
+    ),
+    tags=["Checklists"]
+)
 def get_count_check(var_id):
+    """
+    **API para Contagem de Checklists**
+
+    ### Endpoint:
+    GET /get_count_check/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro do policial.
+
+    ### Parâmetros de Entrada:
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      0
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     db = db_session()
     try:
         # faz a contagem de checklists
         checklist_banco = select(func.count(Checklist_Turno.id_checklist)).where(
-            Checklist_Turno.policial_id == int(var_id)).group_by(Checklist_Turno.viatura_id)
+            Checklist_Turno.policial_id == int(var_id)).group_by(Checklist_Turno.policial_id)
         result_checklist = db.execute(checklist_banco).scalar()
 
         print(result_checklist)
@@ -233,63 +460,175 @@ def get_count_check(var_id):
         if not result_checklist and result_checklist != None:
             return jsonify({'msg': "Credenciais invalidas"}), 400
 
+        if result_checklist == None:
+            result_checklist = 0
+
+        print('result', result_checklist)
+
         return jsonify(result_checklist), 200
 
     except Exception as e:
         db_session.rollback()
         print(f'Error: {str(e)}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/get_dados_check/<var_id>', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ChecklistResposta,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Checklists"]
+)
 def get_dados_check(var_id):
+    """
+    **API para Consulta do Último Checklist**
+
+    ### Endpoint:
+    GET /get_dados_check/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro do policial.
+
+    ### Parâmetros de Entrada:
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "id_checklist": 1,
+          "viatura": {
+              "id_viatura": 1,
+              "placa": "string",
+              "ano": "string",
+              "km_atual": 100.0,
+              "prefixo": "string",
+              "modelo": "string",
+              "status_atual": "disponivel"
+          },
+          "policial": {
+              "id_policial": 1,
+              "nome": "string",
+              "email": "string",
+              "cargo_patente": "string",
+              "matricula": "string",
+              "papel": "usuario"
+          },
+          "data_hora": "string",
+          "nivel_oleo": "alto",
+          "status_pneu": "ok",
+          "giroflex": "ok",
+          "sirene": "ok",
+          "radio": "ok",
+          "kit_emergencia": "ok",
+          "km_abertura": 100.0,
+          "relatorio_problema": "string",
+          "status_check": "abertura"
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Checklist não encontrada"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: o serialize atual inclui o hash da senha; remova-o do retorno.
+    """
     db = db_session()
     try:
         # dados dentro das checklists
-        checklist_dados = select(Checklist_Turno).where(Checklist_Turno.policial_id == int(var_id))
-        result_checklist_dados = db.execute(checklist_dados).scalars()
+        checklist_dados = select(Checklist_Turno).where(Checklist_Turno.policial_id == int(var_id)).order_by(Checklist_Turno.id_checklist.desc())
+        result_checklist_dados = db.execute(checklist_dados).scalars().first()
 
         if not result_checklist_dados:
-            return jsonify({'msg': "Credenciais invalidas"}), 400
+            return jsonify({'msg': "Checklist não encontrada"}), 400
 
-        lista_dados = []
-        for checkdados in result_checklist_dados:
-            lista_dados.append(checkdados.serialize())
-        return jsonify(lista_dados), 200
+        return jsonify(result_checklist_dados.serialize()), 200
     except Exception as e:
         db_session.rollback()
         print(f'Error: {str(e)}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/get_ordem', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaOrdens,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Ordens de Serviço"]
+)
 def get_ordem():
     """
-              **API para Consulta de Ordem de Serviço**
+    **API para Consulta de Ordens de Serviço**
 
-              ### Endpoint:
-              GET /get_ordem
+    ### Endpoint:
+    GET /get_ordem
 
-              ### Parametros de Entrada:
-              Não possui parâmetros de entrada.
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
 
-              ### Respostas (JSON):
-              * **200 OK:** Lista de ordem retornada com sucesso.
-                ```json
-                [
-                    {
-                        "id_ordem": 1,
-                        "data_abertura": "string",
-                        "data_fechamento": "string",
-                        "status_os": "string",
-                        "tipo_manutencao": "string",
-                        "custo_total": "float",
-                        "viatura_id": "integre",
-                        "responsavel_id": "integre"
-                    }
-                ]
-                ```
-            """
+    ### Respostas (JSON):
+    * **200 OK:** Lista retornada com sucesso.
+      ```json
+      [
+          {
+              "id_ordem": 1,
+              "viatura": {
+                  "id_viatura": 1,
+                  "placa": "string",
+                  "ano": "string",
+                  "km_atual": 100.0,
+                  "prefixo": "string",
+                  "modelo": "string",
+                  "status_atual": "disponivel"
+              },
+              "policial": {
+                  "id_policial": 1,
+                  "nome": "string",
+                  "email": "string",
+                  "cargo_patente": "string",
+                  "matricula": "string",
+                  "papel": "usuario"
+              },
+              "data_abertura": "Wed, 02 Dec 2026 12:00:00 GMT",
+              "data_fechamento": null,
+              "tipo_manutencao": "preventiva",
+              "status_os": "andamento",
+              "custo_total": 100.0
+          }
+      ]
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: o serialize atual inclui o hash da senha no objeto policial. O campo foi omitido do exemplo por segurança; remova-o do retorno real antes de validar a resposta.
+
+    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    """
     db = db_session()
     try:
         sql_o = select(Ordem_Servico)
@@ -303,31 +642,86 @@ def get_ordem():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/get_ordem_itens', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaOrdemItens,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Ordens de Itens"]
+)
 def get_ordem_itens():
     """
-      **API para Consulta de Ordem_Itens**
+    **API para Consulta de Ordens de Itens**
 
-      ### Endpoint:
-      GET /get_ordem_itens
+    ### Endpoint:
+    GET /get_ordem_itens
 
-      ### Parametros de Entrada:
-      Não possui parâmetros de entrada.
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
 
-      ### Respostas (JSON):
-      * **200 OK:** Lista de ordem_itens retornada com sucesso.
-        ```json
-        [
-            {
-                "id_lista": 1,
-                "item_id": "integre",
-                "item_id": "integre"
-            }
-        ]
-        ```
+    ### Respostas (JSON):
+    * **200 OK:** Lista retornada com sucesso.
+      ```json
+      [
+          {
+              "id_lista": 1,
+              "ordem": {
+                  "id_ordem": 1,
+                  "viatura": {
+                      "id_viatura": 1,
+                      "placa": "string",
+                      "ano": "string",
+                      "km_atual": 100.0,
+                      "prefixo": "string",
+                      "modelo": "string",
+                      "status_atual": "disponivel"
+                  },
+                  "policial": {
+                      "id_policial": 1,
+                      "nome": "string",
+                      "email": "string",
+                      "cargo_patente": "string",
+                      "matricula": "string",
+                      "papel": "usuario"
+                  },
+                  "data_abertura": "Wed, 02 Dec 2026 12:00:00 GMT",
+                  "data_fechamento": null,
+                  "tipo_manutencao": "preventiva",
+                  "status_os": "andamento",
+                  "custo_total": 100.0
+              },
+              "item": {
+                  "id_item": 1,
+                  "nome_item": "string",
+                  "descricao": "string",
+                  "categoria": "string",
+                  "valor_unitario": 100.0
+              }
+          }
+      ]
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: o serialize atual inclui o hash da senha no objeto policial. O campo foi omitido do exemplo por segurança; remova-o do retorno real antes de validar a resposta.
+
+    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
     """
     db = db_session()
     try:
@@ -342,31 +736,54 @@ def get_ordem_itens():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/get_carros', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaCarros,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Carros"]
+)
 def get_carros():
     """
-      **API para Consulta de Carros**
+    **API para Consulta de Modelos de Carros**
 
-      ### Endpoint:
-      GET /get_carros
+    ### Endpoint:
+    GET /get_carros
 
-      ### Parametros de Entrada:
-      Não possui parâmetros de entrada.
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
 
-      ### Respostas (JSON):
-      * **200 OK:** Lista de carro_modelo retornada com sucesso.
-        ```json
-        [
-            {
-                "id_carro": 1,
-                "marca": "string",
-                "modelo": "string"
-            },
-        ]
-        ```
+    ### Respostas (JSON):
+    * **200 OK:** Lista retornada com sucesso.
+      ```json
+      [
+          {
+              "id_carro": 1,
+              "modelo": "string",
+              "marca": "string"
+          }
+      ]
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
     """
     db = db_session()
     try:
@@ -385,31 +802,54 @@ def get_carros():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/get_cargos', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaCargos,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Cargos"]
+)
 def get_cargos():
     """
-      **API para Consulta de Carros**
+    **API para Consulta de Cargos**
 
-      ### Endpoint:
-      GET /get_carros
+    ### Endpoint:
+    GET /get_cargos
 
-      ### Parametros de Entrada:
-      Não possui parâmetros de entrada.
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
 
-      ### Respostas (JSON):
-      * **200 OK:** Lista de carro_modelo retornada com sucesso.
-        ```json
-        [
-            {
-                "id_carro": 1,
-                "marca": "string",
-                "modelo": "string"
-            },
-        ]
-        ```
+    ### Respostas (JSON):
+    * **200 OK:** Lista retornada com sucesso.
+      ```json
+      [
+          {
+              "id_cargo": "int",
+              "nome_cargo": "string",
+              "categoria": "string",
+          }
+      ]
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Valores não encontrados"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
     """
     db = db_session()
     try:
@@ -427,34 +867,121 @@ def get_cargos():
     except Exception as e:
         db.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
+    finally:
+        db_session.close()
+
+@app.route('/get_cargos_cadastro', methods=['GET'])
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaCargos,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Cargos"]
+)
+def get_cargos_cadastro():
+    """
+    **API para Consulta de Cargos**
+
+    ### Endpoint:
+    GET /get_cargos
+
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
+
+    ### Respostas (JSON):
+    * **200 OK:** Lista retornada com sucesso.
+      ```json
+      [
+          {
+              "id_cargo": "int",
+              "nome_cargo": "string",
+              "categoria": "string",
+          }
+      ]
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Valores não encontrados"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    """
+    db = db_session()
+    try:
+        sql_cg = select(Cargo_Oficial)
+        result_cargo = db.execute(sql_cg).scalars()
+
+        if not result_cargo:
+            return jsonify({'msg': "Valores não encontrados"}), 400
+
+        lista_cg = []
+        for cg in result_cargo:
+            lista_cg.append(cg.serialize())
+
+        return jsonify(lista_cg), 200
+    except Exception as e:
+        db.rollback()
+        print(f'Error: {e}')
+        return jsonify({'msg': "Erro interno do servidor"}), 500
     finally:
         db_session.close()
 
 
 @app.route('/get_categorias', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaCategorias,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Categorias"]
+)
 def get_categorias():
     """
-          **API para Consulta de Carros**
+    **API para Consulta de Categorias**
 
-          ### Endpoint:
-          GET /get_carros
+    ### Endpoint:
+    GET /get_categorias
 
-          ### Parametros de Entrada:
-          Não possui parâmetros de entrada.
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
 
-          ### Respostas (JSON):
-          * **200 OK:** Lista de carro_modelo retornada com sucesso.
-            ```json
-            [
-                {
-                    "id_carro": 1,
-                    "marca": "string",
-                    "modelo": "string"
-                },
-            ]
-            ```
-        """
+    ### Respostas (JSON):
+    * **200 OK:** Lista retornada com sucesso.
+      ```json
+      [
+          {
+              "id_categoria": 1,
+              "nome_categoria": "string"
+          }
+      ]
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Valores não encontrados"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    """
     db = db_session()
     try:
         sql_cg = select(Categoria)
@@ -471,49 +998,212 @@ def get_categorias():
     except Exception as e:
         db.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/info_viatura/<var_id>', methods=['GET'])
+@role_required('admin')
+@spec.validate(
+    body=Request(ViaturaEntrada),
+    resp=Response(
+        HTTP_200=ListaViaturas,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Viaturas"]
+)
 def info_viatura(var_id):
+    """
+    **API para Consulta de Viatura por ID**
+
+    ### Endpoint:
+    GET /info_viatura/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+
+    ### Parâmetros de Entrada:
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      [
+          {
+              "id_viatura": 1,
+              "placa": "string",
+              "ano": "string",
+              "km_atual": 100.0,
+              "prefixo": "string",
+              "modelo": "string",
+              "status_atual": "disponivel"
+          }
+      ]
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Valores não encontrados"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    A consulta pode retornar uma lista vazia com HTTP 200.
+
+    Observação adicional: Se não houver registros, a consulta pode retornar [] com HTTP 200.
+    """
     db = db_session()
     try:
         print(var_id)
         sql_vi = select(Viatura).where(Viatura.id_viatura == var_id)
-        result_via = db.execute(sql_vi).scalars()
+        result_v = db.execute(sql_vi).scalars()
 
-        if not result_via:
+        if not result_v:
             return jsonify({'msg': "Valores não encontrados"}), 400
 
         lista_vi = []
-        for vi in result_via:
+        for vi in result_v:
             lista_vi.append(vi.serialize())
 
         return jsonify(lista_vi), 200
     except Exception as e:
         db.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
-@app.route('/log_policial/<var_id>', methods=['GET'])
-def obter_policial(var_id):
-    policial = db_session.get(Policial, int(var_id))
+@app.route('/log_policial', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=PolicialResposta,
+        HTTP_401=Mensagem,
+    ),
+    tags=["Policiais"]
+)
+def obter_policial():
+    """
+    **API para Consulta de Policial por ID**
 
-    if policial:
-        return jsonify(policial.serialize()), 200
-    return jsonify({"msg": "Policial não encontrada"}), 404
+    ### Endpoint:
+    GET /log_policial/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro do policial.
+
+    ### Parâmetros de Entrada:
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "id_policial": 1,
+          "nome": "string",
+          "email": "string",
+          "cargo_patente": "string",
+          "matricula": "string",
+          "papel": "usuario"
+      }
+      ```
+    * **404 Not Found:** Registro não encontrado.
+      ```json
+      {
+          "msg": "Policial não encontrada"
+      }
+      ```
+
+    Observação: o serialize atual inclui o hash da senha; remova-o do retorno.
+    """
+    var_id = int(get_jwt_identity())
+
+    policial = db_session.get(Policial, var_id)
+
+    if not policial:
+        return jsonify({"msg": "Policial não encontrada"}), 401
+
+    return jsonify(policial.serialize()), 200
+
 
 
 @app.route('/login', methods=['POST'])
+@spec.validate(
+    body=Request(LoginEntrada),
+    resp=Response(
+        HTTP_201=LoginResposta,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Login"]
+)
 def login():
-    dados = request.get_json()
+    """
+    **API para Login**
+
+    ### Endpoint:
+    POST /login
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "email": "string (obrigatório) - E-mail",
+        "senha": "string (obrigatório) - Senha de acesso"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **201 Created:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Policial Encontrado",
+          "user": {
+              "id_policial": 1,
+              "nome": "string",
+              "email": "string",
+              "cargo_patente": "string",
+              "matricula": "string",
+              "papel": "usuario"
+          }
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Dados não encontrados"
+      }
+      ```
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+      ```json
+      {
+          "msg": "Policial não Encontrado"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: o serialize atual inclui o hash da senha; remova-o do retorno.
+
+    Observação adicional: A rota não gera token JWT. O código atual imprime a senha no terminal; remova essa impressão.
+    """
+    dados = request.get_json(silent=True)
     if not dados:
         return jsonify({"msg": "Dados não encontrados"}), 400
 
     email = dados.get('email')
     senha = dados.get('senha')
-    print('user', email, senha)
 
     if not email or not senha:
         return jsonify({'msg': "Credenciais invalidas"}), 400
@@ -523,57 +1213,88 @@ def login():
         result_policia = db_session.execute(sql_p).scalars().first()
 
         if result_policia and result_policia.check_password_hash(senha):
+            access_token = create_access_token(
+                identity=str(result_policia.id_policial),
+
+                additional_claims={
+                    "papel": result_policia.papel
+                }
+            )
             return jsonify({
                 'msg': "Policial Encontrado",
-                "user": result_policia.serialize()
+                "user": result_policia.serialize(),
+                "access_token": access_token
             }), 201
 
-        return jsonify({"msg": "Policial não Encontrado"}), 400
+        return jsonify({"msg": "Policial não Encontrado"}), 401
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/post_policial', methods=['POST'])
+@spec.validate(
+    body=Request(PolicialEntrada),
+    resp=Response(
+        HTTP_201=CadastroResposta,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Policiais"]
+)
 def post_policial():
     """
-        **API para Cadastro de Policial**
+    **API para Cadastro de Policial**
 
-        ### Endpoint:
-        POST /post_policial
+    ### Endpoint:
+    POST /post_policial
 
-        ### Parâmetros de Entrada (JSON):
-        ```json
-        {
-            "nome": "string (obrigatorio) - Nome do policial",
-            "email": "string (obrigatorio) - Endereço de e-mail do policial",
-            "senha": "string (obrigatorio) - Senha para acesso ao sistema",
-            "cargo_patente": "string (obrigatorio) - Cargo de acesso do policial"
-        }
-        ```
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "nome": "string (obrigatório) - Nome do policial",
+        "email": "string (obrigatório) - E-mail",
+        "senha": "string (obrigatório) - Senha de acesso",
+        "cargo_patente": "inteiro (obrigatório) - ID do cargo"
+    }
+    ```
 
-        ### Respostas (JSON):
-        * **200 Created:** Policial registrada com sucesso.
-          ```json
-          {
-              "msg": "Policial criado com sucesso",
-              "id": policial.id_policial
-          }
-          ```
-        * **400 Bad Request:** Ausencia de campos obrigatorios ou policial ja cadastrada.
-          ```json
-          {
-              "msg": "Valor não Encontrado"
-          }
-          ```
-        * **500 Internal Server Error:** Falha operacional no banco de dados.
-          ```json
-          {
-              "msg": "[Descricao do Erro]"
-          }
-          ```
-        """
+    ### Respostas (JSON):
+    * **201 Created:** Registro criado com sucesso.
+      ```json
+      {
+          "msg": "Policial criado com sucesso",
+          "id": 1
+      }
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Dados não encontrados"
+      }
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Este policial já existe"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: matrícula é gerada automaticamente; papel assume usuario por padrão.
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
@@ -586,12 +1307,14 @@ def post_policial():
     if not nome or not email or not senha or not cargo_patente or not matricula:
         return jsonify({'msg': "Credenciais invalidas"}), 400
 
-    try:
-        sql_p = select(Policial).where(Policial.email == email)
-        result_policia = db_session.execute(sql_p).scalar()
+    sql_p = select(Policial).where(Policial.email == email)
+    result_policia = db_session.execute(sql_p).scalar()
 
-        if result_policia:
-            return jsonify({'msg': "Este policial já existe"}), 400
+    if result_policia:
+        return jsonify({'msg': "Este policial já existe"}), 400
+
+    try:
+
 
         new_p = Policial(nome=nome, email=email, cargo_patente=int(cargo_patente), matricula=matricula)
         new_p.set_senha_hash(senha)
@@ -607,48 +1330,72 @@ def post_policial():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/post_viatura', methods=['POST'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(ViaturaEntrada),
+    resp=Response(
+        HTTP_201=CadastroResposta,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Viaturas"]
+)
 def post_viatura():
     """
-        **API para Cadastro de Viatura**
+    **API para Cadastro de Viatura**
 
-        ### Endpoint:
-        POST /post_viatura
+    ### Endpoint:
+    POST /post_viatura
 
-        ### Parâmetros de Entrada (JSON):
-        ```json
-        {
-            "placa": "string (obrigatorio) - Identificacao oficial do viatura",
-            "ano": "string (obrigatorio) - Ano de fabricacao",
-            "km_atual": "float (obrigatorio) - Numero da quilometragem da viatura",
-            "modelo": "string (obrigatorio) - Modelo da viatura",
-            "status_atual": "string (obrigatorio) - Status atual da viatura"
-        }
-        ```
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "placa": "string (obrigatório) - Placa",
+        "ano": "string (obrigatório) - Ano de fabricação",
+        "km_atual": "float (obrigatório) - Quilometragem atual; zero é rejeitado pela condição atual",
+        "modelo": "inteiro (obrigatório) - ID do modelo do carro"
+    }
+    ```
 
-        ### Respostas (JSON):
-        * **200 Created:** Viatura registrada com sucesso.
-          ```json
-          {
-              "msg": "Viatura criada com sucesso",
-              "id": viatura.id_viatura
-          }
-          ```
-        * **400 Bad Request:** Ausencia de campos obrigatorios ou policial ja cadastrada.
-          ```json
-          {
-              "msg": "Valor não Encontrado"
-          }
-          ```
-        * **500 Internal Server Error:** Falha operacional no banco de dados.
-          ```json
-          {
-              "msg": "[Descricao do Erro]"
-          }
-          ```
+    ### Respostas (JSON):
+    * **201 Created:** Registro criado com sucesso.
+      ```json
+      {
+          "msg": "Viatura criada com sucesso",
+          "id": 1
+      }
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Dados não encontrados"
+      }
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Esta viatura já existe"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: prefixo e status_atual são definidos automaticamente.
     """
     dados = request.get_json()
     if not dados:
@@ -682,11 +1429,64 @@ def post_viatura():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/post_item', methods=['POST'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(ItemEntrada),
+    resp=Response(
+        HTTP_201=CadastroRespostaID,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Itens de Manutenção"]
+)
 def post_item():
+    """
+    **API para Cadastro de Item de Manutenção**
+
+    ### Endpoint:
+    POST /post_item
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "nome_item": "string (obrigatório) - Nome do item",
+        "descricao": "string (obrigatório) - Descrição do item",
+        "categoria_id": "inteiro (obrigatório) - ID da categoria",
+        "valor_unitario": "float (obrigatório) - Valor unitário"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **201 Created:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Item de manutenção criado com sucesso",
+          "ID": 1
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Dados não encontrados"
+      }
+      ```
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
@@ -712,11 +1512,72 @@ def post_item():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/post_checklist', methods=['POST'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(ChecklistEntrada),
+    resp=Response(
+        HTTP_201=CadastroRespostaID,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Checklists"]
+)
 def post_checklist():
+    """
+    **API para Cadastro de Checklist**
+
+    ### Endpoint:
+    POST /post_checklist
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "viatura_id": "inteiro (obrigatório) - ID da viatura",
+        "policial_id": "inteiro (obrigatório) - ID do policial",
+        "nivel_oleo": "string (obrigatório) - alto, medio ou baixo",
+        "status_pneu": "string (obrigatório) - ok, intermediario ou ruim",
+        "giroflex": "string (obrigatório) - ok ou falta",
+        "sirene": "string (obrigatório) - ok ou falta",
+        "radio": "string (obrigatório) - ok ou falta",
+        "kit_emergencia": "string (obrigatório) - ok ou falta",
+        "km_abertura": "float (obrigatório) - Quilometragem",
+        "relatorio_problema": "string (opcional) - Relatório de problemas"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **201 Created:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Checklist criado com sucesso",
+          "ID": 1
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Dados não encontrados"
+      }
+      ```
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação adicional: km_abertura deve ser numérico e não negativo; se ausente, a comparação anterior ao try pode gerar erro não tratado. status_check é calculado automaticamente.
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
@@ -730,12 +1591,26 @@ def post_checklist():
     radio = dados.get('radio')
     kit_emergencia = dados.get('kit_emergencia')
     km_abertura = dados.get('km_abertura')
+
     relatorio_problema = dados.get('relatorio_problema')
+
+    print(f'''todos:
+viatura_id:{viatura_id}
+policial_id:{policial_id}
+nivel_oleo:{nivel_oleo}
+status_pneu:{status_pneu}
+giroflex:{giroflex}
+sirene:{sirene}
+radio:{radio}
+kit_emergencia:{kit_emergencia}
+km_abertura:{km_abertura}
+relatorio_problema:{relatorio_problema}
+''')
 
     if not relatorio_problema:
         relatorio_problema = "nenhum"
 
-    if not nivel_oleo or not viatura_id or not policial_id or not status_pneu or not km_abertura or not giroflex or not sirene or not radio or not kit_emergencia:
+    if not nivel_oleo or not viatura_id or not policial_id or not status_pneu or km_abertura < 0 or not giroflex or not sirene or not radio or not kit_emergencia:
         return jsonify({'msg': "Credenciais invalidas"}), 400
 
     status_checklist = select(Checklist_Turno.status_check).where(
@@ -744,11 +1619,11 @@ def post_checklist():
 
     if not result_check:
         status_check = "abertura"
-
-    if result_check == "abertura":
-        status_check = "fechamento"
-    elif result_check == "fechamento":
-        status_check = "abertura"
+    else:
+        if result_check == "abertura":
+            status_check = "fechamento"
+        elif result_check == "fechamento":
+            status_check = "abertura"
 
     try:
         new_p = Checklist_Turno(viatura_id=viatura_id, policial_id=policial_id, nivel_oleo=nivel_oleo,
@@ -765,11 +1640,69 @@ def post_checklist():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/post_ordem_servico', methods=['POST'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(OrdemServicoEntrada),
+    resp=Response(
+        HTTP_201=CadastroRespostaID,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Ordens de Serviço"]
+)
 def post_ordem_servico():
+    """
+    **API para Cadastro de Ordem de Serviço**
+
+    ### Endpoint:
+    POST /post_ordem_servico
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "viatura_id": "inteiro (obrigatório) - ID da viatura",
+        "policial_id": "inteiro (obrigatório) - ID do policial",
+        "tipo_manutencao": "string (obrigatório) - preventiva ou corretiva",
+        "status_os": "string (obrigatório) - andamento ou concluida",
+        "custo_total": "float (obrigatório) - Custo total"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **201 Created:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Ordem de serviço criado com sucesso",
+          "ID": 1
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Dados não encontrados"
+      }
+      ```
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: custo_total é recebido, mas não é atribuído ao objeto.
+
+    Observação adicional: O campo custo_total é recebido, mas não é passado ao construtor; o cadastro pode falhar com HTTP 500.
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
@@ -777,14 +1710,14 @@ def post_ordem_servico():
     policial_id = dados.get('policial_id')
     tipo_manutencao = dados.get('tipo_manutencao')
     status_os = dados.get('status_os')
-    custo_total = dados.get('custo_total')
+    custo_total = dados.get('custo_total', 0)
 
     if not viatura_id or not policial_id or not tipo_manutencao or not status_os or not custo_total:
         return jsonify({'msg': "Credenciais invalidas"}), 400
 
     try:
         new_p = Ordem_Servico(viatura_id=viatura_id, policial_id=policial_id, tipo_manutencao=tipo_manutencao,
-                              status_os=status_os)
+                              status_os=status_os, custo_total=custo_total)
         db_session.add(new_p)
         db_session.commit()
 
@@ -797,11 +1730,62 @@ def post_ordem_servico():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/post_ordem_itens', methods=['POST'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(OrdemItensEntrada),
+    resp=Response(
+        HTTP_201=CadastroRespostaID,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Ordens de Itens"]
+)
 def post_ordem_itens():
+    """
+    **API para Cadastro de Ordem de Itens**
+
+    ### Endpoint:
+    POST /post_ordem_itens
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "os_id": "inteiro (obrigatório) - ID da ordem de serviço",
+        "item_id": "inteiro (obrigatório) - ID do item"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **201 Created:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Ordem de itens criado com sucesso",
+          "ID": 1
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Dados não encontrados"
+      }
+      ```
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
@@ -810,6 +1794,12 @@ def post_ordem_itens():
 
     if not os_id or not item_id:
         return jsonify({'msg': "Credenciais invalidas"}), 400
+
+    sql_oi = select(Ordem_Itens).where(Ordem_Itens.os_id == os_id)
+    result_oi = db_session.execute(sql_oi).scalar()
+
+    if result_oi:
+        return jsonify({"msg": "Lista já atribuida"}), 500
 
     try:
 
@@ -826,11 +1816,61 @@ def post_ordem_itens():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/post_cargo', methods=['POST'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(CargoEntrada),
+    resp=Response(
+        HTTP_201=CadastroRespostaID,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Cargos"]
+)
 def post_cargo():
+    """
+    **API para Cadastro de Cargo**
+
+    ### Endpoint:
+    POST /post_cargo
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "nome_cargo": "string (obrigatório) - Nome do cargo",
+        "categoria": "string (obrigatório) - Categoria do cargo"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **201 Created:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Ordem de itens criado com sucesso",
+          "ID": 1
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: o model exige permicao, mas a rota não recebe esse campo.
+
+    Observação adicional: O model exige permicao, mas a rota não recebe nem grava esse campo; o cadastro pode falhar com HTTP 500.
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({"msg": "Credenciais invalidas"}), 400
@@ -854,11 +1894,57 @@ def post_cargo():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/post_modelo', methods=['POST'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(CarroEntrada),
+    resp=Response(
+        HTTP_201=CadastroRespostaID,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Carros"]
+)
 def post_modelo():
+    """
+    **API para Cadastro de Modelo de Carro**
+
+    ### Endpoint:
+    POST /post_modelo
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "modelo": "string (obrigatório) - Nome do modelo",
+        "marca": "string (obrigatório) - Marca do carro"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **201 Created:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Ordem de itens criado com sucesso",
+          "ID": 1
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({"msg": "Credenciais invalidas"}), 400
@@ -882,11 +1968,56 @@ def post_modelo():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/post_categoria', methods=['POST'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(CategoriaEntrada),
+    resp=Response(
+        HTTP_201=CadastroRespostaID,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Categorias"]
+)
 def post_categoria():
+    """
+    **API para Cadastro de Categoria**
+
+    ### Endpoint:
+    POST /post_categoria
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "nome_categ": "string (obrigatório) - Nome da categoria"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **201 Created:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Ordem de itens criado com sucesso",
+          "ID": 1
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({"msg": "Credenciais invalidas"}), 400
@@ -909,10 +2040,21 @@ def post_categoria():
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/put_policial/<var_id>', methods=['PUT'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(PolicialAtualizar),
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem
+    ),
+    tags=["Policiais"]
+)
 def put_policial(var_id):
     """
     **API para Atualização de Dados do Policial**
@@ -921,39 +2063,37 @@ def put_policial(var_id):
     PUT /put_policial/{var_id}
 
     ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador único do policial que será atualizado.
+    * `var_id`: inteiro (obrigatório) - ID do policial.
 
     ### Parâmetros de Entrada (JSON):
     ```json
     {
-        "nome": "string (opcional) - Nome atualizado do policial",
-        "email": "string (opcional) - Novo endereço de e-mail do policial",
-        "senha": "string (opcional) - Nova senha para acesso ao sistema",
-        "cargo_patente": "string (opcional) - Novo cargo de acesso do policial"
+        "nome": "string (obrigatório) - Nome atualizado",
+        "email": "string (obrigatório) - E-mail atualizado",
+        "cargo_patente": "inteiro (obrigatório) - ID do cargo"
     }
     ```
 
     ### Respostas (JSON):
-    * **200 OK:** Dados do policial atualizados com sucesso.
+    * **200 OK:** Operação realizada com sucesso.
       ```json
       {
-          "msg": "Policial atualizado com sucesso",
-          "id": policial.id_policial
+          "msg": "Policial atualizado com sucesso!"
       }
       ```
-    * **400 Bad Request:** Formato de dados inválido ou e-mail já em uso por outro usuário.
-      ```json
-      {
-          "msg": "Valor não Encontrado"
-      }
-      ```
-    * **404 Not Found:** Policial com o ID fornecido não foi encontrado no sistema.
+    * **400 Bad Request:** Condição de erro prevista no código.
       ```json
       {
           "msg": "Policial não encontrado"
       }
       ```
-    * **500 Internal Server Error:** Falha operacional no banco de dados.
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
       ```json
       {
           "msg": "[Descricao do Erro]"
@@ -985,11 +2125,66 @@ def put_policial(var_id):
         except Exception as e:
             db_session.rollback()
             print(f'Error: {e}')
-            return jsonify({'msg': str(e)}), 500
+            return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/put_viatura/<var_id>', methods=['PUT'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(ViaturaEntrada),
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Viaturas"]
+)
 def put_viatura(var_id):
+    """
+    **API para Atualização de Viatura**
+
+    ### Endpoint:
+    PUT /put_viatura/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "placa": "string (obrigatório) - Placa",
+        "ano": "string (obrigatório) - Ano de fabricação",
+        "km_atual": "float (obrigatório) - Quilometragem atual",
+        "modelo": "inteiro (obrigatório) - ID do modelo"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Viatura atualizado com sucesso!"
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Viatura não encontrado"
+      }
+      ```
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     editar = select(Viatura).where(Viatura.id_viatura == int(var_id))
     result = db_session.execute(editar).scalar_one_or_none()
 
@@ -1017,11 +2212,69 @@ def put_viatura(var_id):
         except Exception as e:
             db_session.rollback()
             print(f'Error: {e}')
-            return jsonify({'msg': str(e)}), 500
+            return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
-@app.route('/put_itens_manutencao/<var_id>', methods=['PUT'])
-def put_itens_manutencao(var_id):
+@app.route('/put_item/<var_id>', methods=['PUT'])
+@jwt_required()
+@spec.validate(
+    body=Request(ItemAtualizar),
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Itens de Manutenção"]
+)
+def put_item(var_id):
+    """
+    **API para Atualização de Item de Manutenção**
+
+    ### Endpoint:
+    PUT /put_item/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "nome_item": "string (obrigatório) - Nome do item",
+        "descricao": "string (obrigatório) - Descrição do item",
+        "categoria_falha": "inteiro (obrigatório) - ID pretendido da categoria",
+        "valor_unitario": "float (obrigatório) - Valor unitário"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Item de manutenção atualizado com sucesso!"
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Itens de manutenção não encontrados"
+      }
+      ```
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: categoria_falha não corresponde ao atributo categoria_id do model.
+
+    Observação adicional: A rota recebe categoria_falha, mas esse atributo não é mapeado no model; a categoria_id não é atualizada.
+    """
     editar = select(Itens_Manutencao).where(Itens_Manutencao.id_item == int(var_id))
     result = db_session.execute(editar).scalar_one_or_none()
 
@@ -1041,7 +2294,7 @@ def put_itens_manutencao(var_id):
         try:
             result.nome_item = nome_item
             result.descricao = descricao
-            result.categoria_falha = categoria_falha
+            result.categoria_id = categoria_falha
             result.valor_unitario = valor_unitario
             db_session.commit()
             return jsonify({"msg": "Item de manutenção atualizado com sucesso!"}), 200
@@ -1049,11 +2302,67 @@ def put_itens_manutencao(var_id):
         except Exception as e:
             db_session.rollback()
             print(f'Error: {e}')
-            return jsonify({'msg': str(e)}), 500
+            return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/put_checklist_turno/<var_id>', methods=['PUT'])
+@jwt_required()
+@spec.validate(
+    body=Request(ChecklistAtualizar),
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Checklists"]
+)
 def put_checklist_turno(var_id):
+    """
+    **API para Atualização de Checklist**
+
+    ### Endpoint:
+    PUT /put_checklist_turno/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "viatura_id": "inteiro (obrigatório) - ID da viatura",
+        "policial_id": "inteiro (obrigatório) - ID do policial",
+        "nivel_oleo": "string (obrigatório) - alto, medio ou baixo",
+        "status_pneu": "string (obrigatório) - ok, intermediario ou ruim",
+        "km_abertura": "float (obrigatório) - Quilometragem",
+        "relatorio_problema": "string (obrigatório) - Relatório de problemas"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Checklist atualizado com sucesso!"
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Checklist não encontrados"
+      }
+      ```
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     editar = select(Checklist_Turno).where(Checklist_Turno.id_checklist == int(var_id))
     result = db_session.execute(editar).scalar_one_or_none()
 
@@ -1086,11 +2395,67 @@ def put_checklist_turno(var_id):
         except Exception as e:
             db_session.rollback()
             print(f'Error: {e}')
-            return jsonify({'msg': str(e)}), 500
+            return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/put_ordem_servico/<var_id>', methods=['PUT'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(OrdemServicoEntrada),
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Ordens de Serviço"]
+)
 def put_ordem_servico(var_id):
+    """
+    **API para Atualização de Ordem de Serviço**
+
+    ### Endpoint:
+    PUT /put_ordem_servico/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "viatura_id": "inteiro (obrigatório) - ID da viatura",
+        "policial_id": "inteiro (obrigatório) - ID do policial",
+        "tipo_manutencao": "string (obrigatório) - preventiva ou corretiva",
+        "status_os": "string (obrigatório) - andamento ou concluida",
+        "custo_total": "float (obrigatório) - Custo total"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Ordem de serivço atualizado com sucesso!"
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Ordem de serviço não encontrados"
+      }
+      ```
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     editar = select(Ordem_Servico).where(Ordem_Servico.id_ordem == int(var_id))
     result = db_session.execute(editar).scalar_one_or_none()
 
@@ -1119,11 +2484,64 @@ def put_ordem_servico(var_id):
         except Exception as e:
             db_session.rollback()
             print(f'Error: {e}')
-            return jsonify({'msg': str(e)}), 500
+            return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/put_ordem_itens/<var_id>', methods=['PUT'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(OrdemItensEntrada),
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Ordens de Itens"]
+)
 def put_ordem_itens(var_id):
+    """
+    **API para Atualização de Ordem de Itens**
+
+    ### Endpoint:
+    PUT /put_ordem_itens/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "os_id": "inteiro (obrigatório) - ID da ordem de serviço",
+        "item_id": "inteiro (obrigatório) - ID do item"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Ordem de itens atualizado com sucesso!"
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Ordem de itens não encontrados"
+      }
+      ```
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     editar = select(Ordem_Itens).where(Ordem_Itens.id_lista == int(var_id))
     result = db_session.execute(editar).scalar_one_or_none()
 
@@ -1147,41 +2565,48 @@ def put_ordem_itens(var_id):
         except Exception as e:
             db_session.rollback()
             print(f'Error: {e}')
-            return jsonify({'msg': str(e)}), 500
+            return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/delete_policial/<var_id>', methods=['DELETE'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(ViaturaEntrada),
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Policiais"]
+)
 def delete_policial(var_id):
     """
     **API para Remoção de Policial**
 
     ### Endpoint:
-    DELETE /delete_policial/{id}
+    DELETE /delete_policial/{var_id}
 
     ### Parâmetros de Path:
-    * `id`: inteiro (obrigatório) - Identificador único do policial que será removido.
+    * `var_id`: inteiro (obrigatório) - ID do policial.
+
+    ### Parâmetros de Entrada:
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Policial removido com sucesso.
+    * **200 OK:** Operação realizada com sucesso.
       ```json
       {
-          "msg": "Policial removido com sucesso",
-          "id": policial.id_policial
+          "msg": "Policial deletado com sucesso!"
       }
       ```
-    * **400 Bad Request:** Requisição inválida ou erro na sintaxe dos parâmetros.
-      ```json
-      {
-          "msg": "Valor não Encontrado"
-      }
-      ```
-    * **404 Not Found:** Policial com o ID fornecido não foi encontrado no sistema.
+    * **400 Bad Request:** Condição de erro prevista no código.
       ```json
       {
           "msg": "Policial não encontrado"
       }
       ```
-    * **500 Internal Server Error:** Falha operacional no banco de dados.
+    * **500 Internal Server Error:** Falha operacional capturada.
       ```json
       {
           "msg": "[Descricao do Erro]"
@@ -1201,11 +2626,53 @@ def delete_policial(var_id):
     except Exception as e:
         print(f'Error: {e}')
         db_session.rollback()
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/delete_viatura/<var_id>', methods=['DELETE'])
+
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem
+    ),
+    tags=["Viaturas"]
+)
 def delete_viatura(var_id):
+    """
+    **API para Remoção de Viatura**
+
+    ### Endpoint:
+    DELETE /delete_viatura/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+
+    ### Parâmetros de Entrada:
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Viatura deletada com sucesso!"
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Viatura não encontrada"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     delete = select(Viatura).where(Viatura.id_viatura == int(var_id))
     result = db_session.execute(delete).scalar_one_or_none()
     if not result:
@@ -1219,11 +2686,54 @@ def delete_viatura(var_id):
     except Exception as e:
         print(f'Error: {e}')
         db_session.rollback()
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/delete_item/<var_id>', methods=['DELETE'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(ViaturaEntrada),
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Itens de Manutenção"]
+)
 def delete_item(var_id):
+    """
+    **API para Remoção de Item de Manutenção**
+
+    ### Endpoint:
+    DELETE /delete_item/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+
+    ### Parâmetros de Entrada:
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Itens_Manutencao deletado com sucesso!"
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Itens_Manutencao não encontrado"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     delete = select(Itens_Manutencao).where(Itens_Manutencao.id_item == int(var_id))
     result = db_session.execute(delete).scalar_one_or_none()
     if not result:
@@ -1237,11 +2747,54 @@ def delete_item(var_id):
     except Exception as e:
         print(f'Error: {e}')
         db_session.rollback()
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/delete_checklist/<var_id>', methods=['DELETE'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(ViaturaEntrada),
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Checklists"]
+)
 def delete_checklist(var_id):
+    """
+    **API para Remoção de Checklist**
+
+    ### Endpoint:
+    DELETE /delete_checklist/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+
+    ### Parâmetros de Entrada:
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Checklist deletado com sucesso!"
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Checklist não encontrado"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     delete = select(Checklist_Turno).where(Checklist_Turno.id_checklist == int(var_id))
     result = db_session.execute(delete).scalar_one_or_none()
     if not result:
@@ -1255,11 +2808,54 @@ def delete_checklist(var_id):
     except Exception as e:
         print(f'Error: {e}')
         db_session.rollback()
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/delete_ordem_servico/<var_id>', methods=['DELETE'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(ViaturaEntrada),
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Ordens de Serviço"]
+)
 def delete_ordem_servico(var_id):
+    """
+    **API para Remoção de Ordem de Serviço**
+
+    ### Endpoint:
+    DELETE /delete_ordem_servico/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+
+    ### Parâmetros de Entrada:
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Ordem de serviço deletada com sucesso!"
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Ordem de serviço não encontrada"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     delete = select(Ordem_Servico).where(Ordem_Servico.id_ordem == int(var_id))
     result = db_session.execute(delete).scalar_one_or_none()
     if not result:
@@ -1273,11 +2869,54 @@ def delete_ordem_servico(var_id):
     except Exception as e:
         print(f'Error: {e}')
         db_session.rollback()
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/delete_ordem_itens/<var_id>', methods=['DELETE'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(ViaturaEntrada),
+    resp=Response(
+        HTTP_200=Mensagem,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Ordens de Itens"]
+)
 def delete_ordem_itens(var_id):
+    """
+    **API para Remoção de Ordem de Itens**
+
+    ### Endpoint:
+    DELETE /delete_ordem_itens/{var_id}
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+
+    ### Parâmetros de Entrada:
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      {
+          "msg": "Ordens de itens deletado com sucesso!"
+      }
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Ordens de itens não encontrado"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+    """
     delete = select(Ordem_Itens).where(Ordem_Itens.id_lista == int(var_id))
     result = db_session.execute(delete).scalar_one_or_none()
     if not result:
@@ -1291,11 +2930,68 @@ def delete_ordem_itens(var_id):
     except Exception as e:
         print(f'Error: {e}')
         db_session.rollback()
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/pesquisar_policial', methods=['POST'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(PesquisaPolicial),
+    resp=Response(
+        HTTP_200=ListaPoliciais,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Policiais"]
+)
 def pesquisar_policial():
+    """
+    **API para Pesquisa de Policiais**
+
+    ### Endpoint:
+    POST /pesquisar_policial
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "nome": "string (obrigatório) - Nome para pesquisa"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      [
+          {
+              "id_policial": 1,
+              "nome": "string",
+              "email": "string",
+              "cargo_patente": "string",
+              "matricula": "string",
+              "papel": "usuario"
+          }
+      ]
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Nenhum policial encontrado"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: o serialize atual inclui o hash da senha; remova-o do retorno.
+
+    A consulta pode retornar uma lista vazia com HTTP 200.
+
+    Observação adicional: Se não houver correspondências, retorna [] com HTTP 200.
+    """
     dados = request.get_json()
     nome = dados.get('nome')
     if not nome:
@@ -1310,11 +3006,72 @@ def pesquisar_policial():
     except Exception as e:
         print(f'Error: {e}')
         db_session.rollback()
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/pesquisar_viatura', methods=['POST'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(PesquisaViatura),
+    resp=Response(
+        HTTP_200=ListaViaturas,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Viaturas"]
+)
 def pesquisar_viatura():
+    """
+    **API para Pesquisa de Viaturas**
+
+    ### Endpoint:
+    POST /pesquisar_viatura
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "prefixo": "string (obrigatório) - Prefixo para pesquisa"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      [
+          {
+              "id_viatura": 1,
+              "placa": "string",
+              "ano": "string",
+              "km_atual": 100.0,
+              "prefixo": "string",
+              "modelo": "string",
+              "status_atual": "disponivel"
+          }
+      ]
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Prefixo não encontrado"
+      }
+      ```
+      ```json
+      {
+          "msg": "Nenhuma viatura encontrada"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    A consulta pode retornar uma lista vazia com HTTP 200.
+
+    Observação adicional: Se não houver registros, a consulta pode retornar [] com HTTP 200.
+    """
     dados = request.get_json()
     prefixo = dados.get('prefixo')
     if not prefixo:
@@ -1341,11 +3098,65 @@ def pesquisar_viatura():
     except Exception as e:
         print(f'Error: {e}')
         db_session.rollback()
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 @app.route('/pesquisar_itens', methods=['POST'])
+
+@jwt_required()
+@spec.validate(
+    body=Request(PesquisaItem),
+    resp=Response(
+        HTTP_200=ListaItens,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Itens de Manutenção"]
+)
 def pesquisar_itens():
+    """
+    **API para Pesquisa de Itens de Manutenção**
+
+    ### Endpoint:
+    POST /pesquisar_itens
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "nome_item": "string (obrigatório) - Nome do item"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      [
+          {
+              "id_item": 1,
+              "nome_item": "string",
+              "descricao": "string",
+              "categoria": "string",
+              "valor_unitario": 10.0
+          }
+      ]
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Nenhum item encontrado"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    A consulta pode retornar uma lista vazia com HTTP 200.
+
+    Observação adicional: Se não houver correspondências, retorna [] com HTTP 200.
+    """
     dados = request.get_json()
     item_nome = dados.get('nome_item')
 
@@ -1366,7 +3177,7 @@ def pesquisar_itens():
     except Exception as e:
         print(f'Error: {e}')
         db_session.rollback()
-        return jsonify({'msg': str(e)}), 500
+        return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
 def enumerar_rota(s=None):
@@ -1377,5 +3188,9 @@ def enumerar_rota(s=None):
         return 5006
 
 
+spec.register(app)
+
+
 if __name__ == '__main__':
-    app.run(debug=True, port=enumerar_rota(), host='0.0.0.0')
+    app.run(debug=True, port=enumerar_rota(1), host='0.0.0.0')
+

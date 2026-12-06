@@ -12,7 +12,6 @@ class Cargo_Oficial(Base):
     id_cargo = Column(Integer, primary_key=True)
     nome_cargo = Column(String(255), nullable=False)
     categoria = Column(String(255), nullable=False)
-    permicao = Column(String(255), nullable=False)
 
     policiais = relationship("Policial", back_populates="cargo")
 
@@ -21,7 +20,6 @@ class Cargo_Oficial(Base):
             "id_cargo": self.id_cargo,
             "nome_cargo": self.nome_cargo,
             "categoria": self.categoria,
-            "permicao": self.permicao,
         }
 
         return dados
@@ -34,6 +32,7 @@ class Policial(Base):
     senha = Column(Text, nullable=False)
     cargo_patente = Column(Integer, ForeignKey('cargo_oficial.id_cargo'))
     matricula = Column(String(50), nullable=False)
+    papel = Column(Enum("admin","usuario"), default="usuario")
 
     cargo = relationship("Cargo_Oficial", back_populates="policiais")
     checklists = relationship("Checklist_Turno", back_populates="policial")
@@ -50,9 +49,9 @@ class Policial(Base):
             'id_policial': self.id_policial,
             'nome': self.nome,
             'email': self.email,
-            'senha': self.senha,
             'cargo_patente': self.cargo.nome_cargo,
             'matricula': self.matricula,
+            'papel': self.papel,
         }
         return dados
 
@@ -137,6 +136,7 @@ class Checklist_Turno(Base):
     id_checklist = Column(Integer, primary_key=True)
     viatura_id = Column(Integer, ForeignKey('viatura.id_viatura'))
     policial_id = Column(Integer, ForeignKey('policial.id_policial'))
+
     data_hora = Column(DateTime,default=func.now(), nullable=False)
     nivel_oleo = Column(Enum('alto','medio','baixo'), nullable=False)
     status_pneu = Column(Enum('ok','intermediario','ruim'), nullable=False)
@@ -144,6 +144,7 @@ class Checklist_Turno(Base):
     sirene = Column(Enum('ok','falta'), nullable=False)
     radio = Column(Enum('ok','falta'), nullable=False)
     kit_emergencia = Column(Enum('ok','falta'), nullable=False)
+
     status_check = Column(Enum('abertura','fechamento'), nullable=False, default='abertura')
     km_abertura = Column(Float, nullable=False)
     relatorio_problema = Column(Text, nullable=False)
@@ -166,6 +167,7 @@ class Checklist_Turno(Base):
             "kit_emergencia": self.kit_emergencia,
             "km_abertura": self.km_abertura,
             "relatorio_problema": self.relatorio_problema,
+            "status_check": self.status_check,
 
         }
         return dados
@@ -176,9 +178,11 @@ class Ordem_Servico(Base):
     id_ordem = Column(Integer, primary_key=True)
     viatura_id = Column(Integer, ForeignKey('viatura.id_viatura'))
     policial_id = Column(Integer, ForeignKey('policial.id_policial'))
+
     data_abertura = Column(DateTime, nullable=False, default=func.now())
     data_fechamento = Column(DateTime)
     tipo_manutencao = Column(Enum('preventiva','corretiva'), nullable=False)
+
     status_os = Column(Enum('andamento','concluida'), nullable=False)
     custo_total = Column(Float, nullable=False)
 
