@@ -250,7 +250,8 @@ class ListaChecklists(RootModel[list[ChecklistResposta]]):
 class ContagemChecklist(RootModel[int]):
     pass
 
-
+class ContagemViatura(RootModel[int]):
+    pass
 
 
 

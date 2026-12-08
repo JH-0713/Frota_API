@@ -8,18 +8,17 @@ from dotenv import load_dotenv
 from flask_jwt_extended import JWTManager, create_access_token, jwt_required, get_jwt_identity, get_jwt, \
     verify_jwt_in_request
 import random
-from datetime import timedelta
-from flask_pydantic_spec import FlaskPydanticSpec,Request,Response
+from datetime import timedelta, datetime
+from flask_pydantic_spec import FlaskPydanticSpec, Request, Response
 from functools import wraps
 from schemas import *
-
 
 load_dotenv()
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.getenv("SECRET_KEY")
 app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY", "dev-secret-change-me")
-app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(minutes=30)
+app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(minutes=40)
 app.config["JWT_TOKEN_LOCATION"] = ["headers"]
 jwt = JWTManager(app)
 
@@ -28,6 +27,7 @@ spec = FlaskPydanticSpec(
     title="API de Gerenciamento de Frota",
     version="1.0.0"
 )
+
 
 def gerar_codigo(tipo='nenhum', contagem=0):
     lista_codigo = []
@@ -42,9 +42,11 @@ def gerar_codigo(tipo='nenhum', contagem=0):
     elif tipo.upper() == 'VTR':
         return "VTR-" + variavel
 
+
 @app.teardown_appcontext
 def shutdown_session(exception=None):
     db_session.remove()
+
 
 def role_required(papel_exigido):
     def decorator(f):
@@ -76,26 +78,27 @@ def role_required(papel_exigido):
 
     return decorator
 
+
 @jwt.unauthorized_loader
 def token_ausente(motivo):
-
     return jsonify({
         "msg": "Token não informado"
     }), 401
 
+
 @jwt.invalid_token_loader
 def token_invalido(motivo):
-
     return jsonify({
         "msg": "Token invalido"
     }), 401
 
+
 @jwt.expired_token_loader
 def token_expirado(jwt_header, jwt_payload):
-
     return jsonify({
         "msg": "Token expirado"
     }), 401
+
 
 @app.route('/get_policiais', methods=['GET'])
 @jwt_required()
@@ -230,20 +233,64 @@ def get_viaturas():
         print(f'Error: {e}')
         return jsonify({'msg': "Erro interno do servidor"}), 500
 
+
 @app.route('/get_count_viatura/<string:var_status>', methods=['GET'])
 @jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ContagemViatura,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Viaturas"]
+)
 def get_count_viatura(var_status):
+    """
+    **API para Contagem de Viaturas por Status**
+
+    ### Endpoint:
+    GET /get_count_viatura/{var_status}
+
+    ### Parâmetros de Path:
+    * `var_status`: string (obrigatório) - Status da viatura.
+        * disponivel
+        * oficina
+        * atencao
+
+    ### Parâmetros de Entrada:
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** Quantidade de viaturas com o status informado.
+      ```json
+      10
+      ```
+
+    * **400 Bad Request:** Resultado nulo da consulta.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "Erro interno do servidor"
+      }
+      ```
+
+    Observação: caso não existam viaturas com o status
+    informado, a contagem retorna zero.
+    """
+    if var_status not in ['disponivel','oficina','atencao']:
+        return jsonify({"msg": "Status da viatura invalido"}), 400
+
     db = db_session()
     try:
         # faz a contagem de checklists
         viatura_banco = select(func.count(Viatura.status_atual)).where(Viatura.status_atual == var_status)
         result_viat = db.execute(viatura_banco).scalar()
-
-        if result_viat == None:
-            result_viat = 0
-
-        if not result_viat and result_viat != None:
-            return jsonify({'msg': "Credenciais invalidas"}), 400
 
         return jsonify(result_viat), 200
 
@@ -318,7 +365,7 @@ def get_itens():
         return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
-@app.route('/get_checklist', methods=['GET'])
+@app.route('/get_checklists', methods=['GET'])
 @jwt_required()
 @spec.validate(
     resp=Response(
@@ -328,7 +375,7 @@ def get_itens():
     ),
     tags=["Checklists"]
 )
-def get_checklist():
+def get_checklists():
     """
     **API para Consulta de Checklists**
 
@@ -393,8 +440,101 @@ def get_checklist():
     """
     db = db_session()
     try:
-        checklist_banco = select(Checklist_Turno)
-        result_checklist = db.execute(checklist_banco).scalars()
+        checklists_banco = select(Checklist_Turno).order_by(Checklist_Turno.data_hora.desc())
+        result_checklists = db.execute(checklists_banco).scalars()
+        if not result_checklists:
+            return jsonify({'msg': "Credenciais invalidas"}), 400
+        lista_c = []
+        for c in result_checklists:
+            lista_c.append(c.serialize())
+        return jsonify(lista_c), 200
+    except Exception as e:
+        db.rollback()
+        print(f'Error: {str(e)}')
+        return jsonify({'msg': "Erro interno do servidor"}), 500
+
+
+@app.route('/get_checklist_id/<var_id>', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaChecklists,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Checklists"]
+)
+def get_checklist_id(var_id):
+    """
+    **API para Consulta de Checklists**
+
+    ### Endpoint:
+    GET /get_checklists_id/<var_id>
+
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro (obrigatório) - ID do policial.
+
+    ### Respostas (JSON):
+    * **200 OK:** Lista retornada com sucesso.
+      ```json
+      [
+          {
+              "id_checklist": 1,
+              "viatura": {
+                  "id_viatura": 1,
+                  "placa": "string",
+                  "ano": "string",
+                  "km_atual": 100.0,
+                  "prefixo": "string",
+                  "modelo": "string",
+                  "status_atual": "disponivel"
+              },
+              "policial": {
+                  "id_policial": 1,
+                  "nome": "string",
+                  "email": "string",
+                  "cargo_patente": "string",
+                  "matricula": "string",
+                  "papel": "usuario"
+              },
+              "data_hora": "Wed, 02 Dec 2026 12:00:00 GMT",
+              "nivel_oleo": "alto",
+              "status_pneu": "ok",
+              "giroflex": "ok",
+              "sirene": "ok",
+              "radio": "ok",
+              "kit_emergencia": "ok",
+              "km_abertura": 100.0,
+              "relatorio_problema": "nenhum",
+              "status_check": "abertura"
+          }
+      ]
+      ```
+    * **400 Bad Request:** Condição de erro prevista no código.
+      ```json
+      {
+          "msg": "Credenciais invalidas"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional capturada.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    Observação: o serialize atual inclui o hash da senha no objeto policial. O campo foi omitido do exemplo por segurança; remova-o do retorno real antes de validar a resposta.
+
+    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    """
+    db = db_session()
+    try:
+        checklist_banco = select(Checklist_Turno).where(Checklist_Turno.policial_id == int(var_id))
+        result_checklist = db.execute(checklist_banco).scalars().all()
+        print('asdas', result_checklist)
         if not result_checklist:
             return jsonify({'msg': "Credenciais invalidas"}), 400
         lista_c = []
@@ -452,18 +592,10 @@ def get_count_check(var_id):
     try:
         # faz a contagem de checklists
         checklist_banco = select(func.count(Checklist_Turno.id_checklist)).where(
-            Checklist_Turno.policial_id == int(var_id)).group_by(Checklist_Turno.policial_id)
+            Checklist_Turno.policial_id == int(var_id))
         result_checklist = db.execute(checklist_banco).scalar()
 
         print(result_checklist)
-
-        if not result_checklist and result_checklist != None:
-            return jsonify({'msg': "Credenciais invalidas"}), 400
-
-        if result_checklist == None:
-            result_checklist = 0
-
-        print('result', result_checklist)
 
         return jsonify(result_checklist), 200
 
@@ -548,7 +680,8 @@ def get_dados_check(var_id):
     db = db_session()
     try:
         # dados dentro das checklists
-        checklist_dados = select(Checklist_Turno).where(Checklist_Turno.policial_id == int(var_id)).order_by(Checklist_Turno.id_checklist.desc())
+        checklist_dados = select(Checklist_Turno).where(Checklist_Turno.policial_id == int(var_id)).order_by(
+            Checklist_Turno.id_checklist.desc())
         result_checklist_dados = db.execute(checklist_dados).scalars().first()
 
         if not result_checklist_dados:
@@ -871,6 +1004,7 @@ def get_cargos():
     finally:
         db_session.close()
 
+
 @app.route('/get_cargos_cadastro', methods=['GET'])
 @spec.validate(
     resp=Response(
@@ -1004,7 +1138,6 @@ def get_categorias():
 @app.route('/info_viatura/<var_id>', methods=['GET'])
 @role_required('admin')
 @spec.validate(
-    body=Request(ViaturaEntrada),
     resp=Response(
         HTTP_200=ListaViaturas,
         HTTP_400=Mensagem,
@@ -1130,13 +1263,13 @@ def obter_policial():
     return jsonify(policial.serialize()), 200
 
 
-
 @app.route('/login', methods=['POST'])
 @spec.validate(
     body=Request(LoginEntrada),
     resp=Response(
         HTTP_201=LoginResposta,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Login"]
@@ -1315,7 +1448,6 @@ def post_policial():
 
     try:
 
-
         new_p = Policial(nome=nome, email=email, cargo_patente=int(cargo_patente), matricula=matricula)
         new_p.set_senha_hash(senha)
         db_session.add(new_p)
@@ -1334,7 +1466,6 @@ def post_policial():
 
 
 @app.route('/post_viatura', methods=['POST'])
-
 @jwt_required()
 @spec.validate(
     body=Request(ViaturaEntrada),
@@ -1433,7 +1564,6 @@ def post_viatura():
 
 
 @app.route('/post_item', methods=['POST'])
-
 @jwt_required()
 @spec.validate(
     body=Request(ItemEntrada),
@@ -1516,7 +1646,6 @@ def post_item():
 
 
 @app.route('/post_checklist', methods=['POST'])
-
 @jwt_required()
 @spec.validate(
     body=Request(ChecklistEntrada),
@@ -1582,7 +1711,7 @@ def post_checklist():
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
     viatura_id = dados.get('viatura_id')
-    policial_id = dados.get('policial_id')
+    policial_id = int(get_jwt_identity())
     nivel_oleo = dados.get('nivel_oleo')
     status_pneu = dados.get('status_pneu')
 
@@ -1627,7 +1756,9 @@ relatorio_problema:{relatorio_problema}
 
     try:
         new_p = Checklist_Turno(viatura_id=viatura_id, policial_id=policial_id, nivel_oleo=nivel_oleo,
-                                status_pneu=status_pneu,giroflex=giroflex,sirene=sirene,radio=radio,kit_emergencia=kit_emergencia, km_abertura=km_abertura, relatorio_problema=relatorio_problema, status_check=status_check)
+                                status_pneu=status_pneu, giroflex=giroflex, sirene=sirene, radio=radio,
+                                kit_emergencia=kit_emergencia, km_abertura=km_abertura,
+                                relatorio_problema=relatorio_problema, status_check=status_check)
         db_session.add(new_p)
         db_session.commit()
 
@@ -1644,7 +1775,6 @@ relatorio_problema:{relatorio_problema}
 
 
 @app.route('/post_ordem_servico', methods=['POST'])
-
 @jwt_required()
 @spec.validate(
     body=Request(OrdemServicoEntrada),
@@ -1734,7 +1864,6 @@ def post_ordem_servico():
 
 
 @app.route('/post_ordem_itens', methods=['POST'])
-
 @jwt_required()
 @spec.validate(
     body=Request(OrdemItensEntrada),
@@ -1820,7 +1949,6 @@ def post_ordem_itens():
 
 
 @app.route('/post_cargo', methods=['POST'])
-
 @jwt_required()
 @spec.validate(
     body=Request(CargoEntrada),
@@ -1886,7 +2014,7 @@ def post_cargo():
         db_session.commit()
 
         info = {
-            "msg": "Ordem de itens criado com sucesso",
+            "msg": "Cargo criado com sucesso",
             "ID": new_c.id_cargo
         }
 
@@ -1898,7 +2026,6 @@ def post_cargo():
 
 
 @app.route('/post_modelo', methods=['POST'])
-
 @jwt_required()
 @spec.validate(
     body=Request(CarroEntrada),
@@ -1960,7 +2087,7 @@ def post_modelo():
         db_session.commit()
 
         info = {
-            "msg": "Ordem de itens criado com sucesso",
+            "msg": "Modelo de carro criado com sucesso",
             "ID": new_m.id_carro
         }
 
@@ -1972,7 +2099,6 @@ def post_modelo():
 
 
 @app.route('/post_categoria', methods=['POST'])
-
 @jwt_required()
 @spec.validate(
     body=Request(CategoriaEntrada),
@@ -2032,7 +2158,7 @@ def post_categoria():
         db_session.commit()
 
         info = {
-            "msg": "Ordem de itens criado com sucesso",
+            "msg": "Categoria criado com sucesso",
             "ID": new_c.id_categoria
         }
 
@@ -2044,7 +2170,6 @@ def post_categoria():
 
 
 @app.route('/put_policial/<var_id>', methods=['PUT'])
-
 @jwt_required()
 @spec.validate(
     body=Request(PolicialAtualizar),
@@ -2129,7 +2254,6 @@ def put_policial(var_id):
 
 
 @app.route('/put_viatura/<var_id>', methods=['PUT'])
-
 @jwt_required()
 @spec.validate(
     body=Request(ViaturaEntrada),
@@ -2399,7 +2523,6 @@ def put_checklist_turno(var_id):
 
 
 @app.route('/put_ordem_servico/<var_id>', methods=['PUT'])
-
 @jwt_required()
 @spec.validate(
     body=Request(OrdemServicoEntrada),
@@ -2488,7 +2611,6 @@ def put_ordem_servico(var_id):
 
 
 @app.route('/put_ordem_itens/<var_id>', methods=['PUT'])
-
 @jwt_required()
 @spec.validate(
     body=Request(OrdemItensEntrada),
@@ -2569,7 +2691,6 @@ def put_ordem_itens(var_id):
 
 
 @app.route('/delete_policial/<var_id>', methods=['DELETE'])
-
 @jwt_required()
 @spec.validate(
     body=Request(ViaturaEntrada),
@@ -2630,7 +2751,6 @@ def delete_policial(var_id):
 
 
 @app.route('/delete_viatura/<var_id>', methods=['DELETE'])
-
 @jwt_required()
 @spec.validate(
     resp=Response(
@@ -2690,7 +2810,6 @@ def delete_viatura(var_id):
 
 
 @app.route('/delete_item/<var_id>', methods=['DELETE'])
-
 @jwt_required()
 @spec.validate(
     body=Request(ViaturaEntrada),
@@ -2751,7 +2870,6 @@ def delete_item(var_id):
 
 
 @app.route('/delete_checklist/<var_id>', methods=['DELETE'])
-
 @jwt_required()
 @spec.validate(
     body=Request(ViaturaEntrada),
@@ -2812,7 +2930,6 @@ def delete_checklist(var_id):
 
 
 @app.route('/delete_ordem_servico/<var_id>', methods=['DELETE'])
-
 @jwt_required()
 @spec.validate(
     body=Request(ViaturaEntrada),
@@ -2873,7 +2990,6 @@ def delete_ordem_servico(var_id):
 
 
 @app.route('/delete_ordem_itens/<var_id>', methods=['DELETE'])
-
 @jwt_required()
 @spec.validate(
     body=Request(ViaturaEntrada),
@@ -2934,7 +3050,6 @@ def delete_ordem_itens(var_id):
 
 
 @app.route('/pesquisar_policial', methods=['POST'])
-
 @jwt_required()
 @spec.validate(
     body=Request(PesquisaPolicial),
@@ -3010,7 +3125,6 @@ def pesquisar_policial():
 
 
 @app.route('/pesquisar_viatura', methods=['POST'])
-
 @jwt_required()
 @spec.validate(
     body=Request(PesquisaViatura),
@@ -3087,7 +3201,7 @@ def pesquisar_viatura():
         busca = select(Viatura).where(Viatura.prefixo.ilike(f'%{prefixo}%'))
         rastreio = db.execute(busca).scalars()
         if not rastreio:
-            return jsonify({"msg":"Nenhuma viatura encontrada"}), 400
+            return jsonify({"msg": "Nenhuma viatura encontrada"}), 400
 
         lista = []
         for r in rastreio:
@@ -3102,7 +3216,6 @@ def pesquisar_viatura():
 
 
 @app.route('/pesquisar_itens', methods=['POST'])
-
 @jwt_required()
 @spec.validate(
     body=Request(PesquisaItem),
@@ -3180,6 +3293,86 @@ def pesquisar_itens():
         return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
+@app.route('/pesquisar_check', methods=['POST'])
+@jwt_required()
+@spec.validate(
+    body=Request(PesquisaViatura),
+    resp=Response(
+        HTTP_200=ListaChecklists,
+        HTTP_400=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Checklists"]
+)
+def pesquisar_check():
+    """
+    **API para Pesquisa de Itens de Manutenção**
+
+    ### Endpoint:
+    POST /pesquisar_itens
+
+    ### Parâmetros de Entrada (JSON):
+    ```json
+    {
+        "nome_item": "string (obrigatório) - Nome do item"
+    }
+    ```
+
+    ### Respostas (JSON):
+    * **200 OK:** Operação realizada com sucesso.
+      ```json
+      [
+          {
+              "id_item": 1,
+              "nome_item": "string",
+              "descricao": "string",
+              "categoria": "string",
+              "valor_unitario": 10.0
+          }
+      ]
+      ```
+    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
+      ```json
+      {
+          "msg": "Nenhum item encontrado"
+      }
+      ```
+    * **500 Internal Server Error:** Falha operacional.
+      ```json
+      {
+          "msg": "[Descricao do Erro]"
+      }
+      ```
+
+    A consulta pode retornar uma lista vazia com HTTP 200.
+
+    Observação adicional: Se não houver correspondências, retorna [] com HTTP 200.
+    """
+    dados = request.get_json()
+    check_l = dados.get('prefixo')
+
+    if not check_l:
+        return jsonify({"msg": "Nenhum Checklist encontrado"}), 400
+
+    try:
+        busca = select(Checklist_Turno).where(
+            Checklist_Turno.viatura.has(Viatura.prefixo.ilike(f'%{check_l}%'))
+        )
+
+        rastreio = db_session.execute(busca).scalars()
+        lista = []
+        for i in rastreio:
+            lista.append(i.serialize())
+
+        db_session.commit()
+        return jsonify(lista), 200
+
+    except Exception as e:
+        print(f'Error: {e}')
+        db_session.rollback()
+        return jsonify({'msg': "Erro interno do servidor"}), 500
+
+
 def enumerar_rota(s=None):
     if s == None:
         porta = 5000 + random.randint(5, 7)
@@ -3190,7 +3383,5 @@ def enumerar_rota(s=None):
 
 spec.register(app)
 
-
 if __name__ == '__main__':
     app.run(debug=True, port=enumerar_rota(1), host='0.0.0.0')
-
