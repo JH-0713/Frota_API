@@ -216,6 +216,11 @@ class ChecklistAtualizar(BaseModel):
 
     status_pneu: Literal["ok", "intermediario", "ruim"]
 
+    giroflex: Literal['ok', 'falta']
+    sirene: Literal['ok', 'falta']
+    radio: Literal['ok', 'falta']
+    kit_emergencia: Literal['ok', 'falta']
+
     km_abertura: float
     relatorio_problema: str
 

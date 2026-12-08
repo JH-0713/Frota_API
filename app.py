@@ -460,6 +460,7 @@ def get_checklists():
     resp=Response(
         HTTP_200=ListaChecklists,
         HTTP_400=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Checklists"]
@@ -532,7 +533,15 @@ def get_checklist_id(var_id):
     """
     db = db_session()
     try:
-        checklist_banco = select(Checklist_Turno).where(Checklist_Turno.policial_id == int(var_id))
+        id_policial = int(get_jwt_identity())
+
+        if int(var_id) != id_policial:
+            if get_jwt().get("papel") != "admin":
+                return jsonify({
+                    "msg": "Acesso negado"
+                }), 403
+
+        checklist_banco = select(Checklist_Turno).where(Checklist_Turno.policial_id == int(var_id)).order_by(Checklist_Turno.data_hora.desc())
         result_checklist = db.execute(checklist_banco).scalars().all()
         print('asdas', result_checklist)
         if not result_checklist:
@@ -2436,6 +2445,7 @@ def put_item(var_id):
     resp=Response(
         HTTP_200=Mensagem,
         HTTP_400=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Checklists"]
@@ -2493,23 +2503,33 @@ def put_checklist_turno(var_id):
     if not result:
         return jsonify({"msg": "Checklist não encontrados"}), 400
 
+    policial_id = int(get_jwt_identity())
+
+    if result.policial_id != policial_id:
+        return jsonify({"msg": "Acesso negado"}), 403
+
     if request.method == 'PUT':
         dados = request.get_json()
-        viatura_id = dados.get('viatura_id')
-        policial_id = dados.get('policial_id')
+
         nivel_oleo = dados.get('nivel_oleo')
         status_pneu = dados.get('status_pneu')
+        giroflex = dados.get('giroflex')
+        sirene = dados.get('sirene')
+        radio = dados.get('radio')
+        kit_emergencia = dados.get('kit_emergencia')
         km_abertura = dados.get('km_abertura')
         relatorio_problema = dados.get('relatorio_problema')
 
-        if not viatura_id or not policial_id or not nivel_oleo or not status_pneu or not km_abertura or not relatorio_problema:
+        if not nivel_oleo or not status_pneu or not giroflex or not sirene or not radio or not kit_emergencia or not km_abertura or not relatorio_problema:
             return jsonify({'msg': "Credenciais invalidas"}), 400
 
         try:
-            result.viatura_id = viatura_id
-            result.policial_id = policial_id
             result.nivel_oleo = nivel_oleo
             result.status_pneu = status_pneu
+            result.giroflex = giroflex
+            result.sirene = sirene
+            result.radio = radio
+            result.kit_emergencia = kit_emergencia
             result.km_abertura = km_abertura
             result.relatorio_problema = relatorio_problema
 
@@ -3352,7 +3372,7 @@ def pesquisar_check():
     check_l = dados.get('prefixo')
 
     if not check_l:
-        return jsonify({"msg": "Nenhum Checklist encontrado"}), 400
+        return jsonify({"msg": "Nenhuma checklist encontrada"}), 400
 
     try:
         busca = select(Checklist_Turno).where(
