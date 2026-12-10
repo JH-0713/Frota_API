@@ -255,7 +255,7 @@ def get_count_viatura(var_status):
     * `var_status`: string (obrigatório) - Status da viatura.
         * disponivel
         * oficina
-        * atencao
+        * alerta
 
     ### Parâmetros de Entrada:
     Não possui corpo JSON.
@@ -283,7 +283,7 @@ def get_count_viatura(var_status):
     Observação: caso não existam viaturas com o status
     informado, a contagem retorna zero.
     """
-    if var_status not in ['disponivel','oficina','atencao']:
+    if var_status not in ['disponivel', 'oficina', 'alerta']:
         return jsonify({"msg": "Status da viatura invalido"}), 400
 
     db = db_session()
@@ -291,6 +291,7 @@ def get_count_viatura(var_status):
         # faz a contagem de checklists
         viatura_banco = select(func.count(Viatura.status_atual)).where(Viatura.status_atual == var_status)
         result_viat = db.execute(viatura_banco).scalar()
+        print(result_viat)
 
         return jsonify(result_viat), 200
 
@@ -299,6 +300,99 @@ def get_count_viatura(var_status):
         print(f'Error: {str(e)}')
         return jsonify({'msg': "Erro interno do servidor"}), 500
 
+
+@app.route('/get_count_falhas', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ListaFalhas,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Ordens de Serviço"]
+)
+def get_count_falhas():
+    """
+    **API para Contagem dos Principais Motivos de Falhas**
+
+    ### Endpoint:
+    GET /get_count_falhas
+
+    ### Parâmetros de Entrada:
+    Não possui parâmetros de entrada.
+
+    ### Respostas (JSON):
+    * **200 OK:** Lista de categorias com a quantidade
+      e o percentual de itens em manutenções corretivas.
+
+    * **401 Unauthorized:** Token inválido ou ausente.
+
+    * **403 Forbidden:** Usuário sem permissão.
+
+    * **500 Internal Server Error:** Erro interno do servidor.
+
+    Caso não existam registros, retorna uma lista vazia.
+    """
+
+    db = db_session()
+
+    try:
+        falhas_banco = (
+            select(
+                Categoria.nome_categoria,
+                func.count(Ordem_Itens.id_lista)
+            )
+            .select_from(Ordem_Itens)
+            .join(
+                Ordem_Servico,
+                Ordem_Itens.os_id == Ordem_Servico.id_ordem
+            )
+            .join(
+                Itens_Manutencao,
+                Ordem_Itens.item_id == Itens_Manutencao.id_item
+            )
+            .join(
+                Categoria,
+                Itens_Manutencao.categoria_id == Categoria.id_categoria
+            )
+            .where(
+                Ordem_Servico.tipo_manutencao == 'corretiva'
+            )
+            .group_by(
+                Categoria.id_categoria,
+                Categoria.nome_categoria
+            )
+            .order_by(
+                func.count(Ordem_Itens.id_lista).desc()
+            )
+        )
+
+        result_falhas = db.execute(falhas_banco).all()
+
+        total_falhas = sum(
+            quantidade for nome, quantidade in result_falhas
+        )
+
+        lista_falhas = []
+
+        for nome, quantidade in result_falhas:
+
+            percentual = (quantidade / total_falhas) * 100
+
+            lista_falhas.append({
+                "motivo": nome.replace("_", " ").capitalize(),
+                "quantidade": quantidade,
+                "percentual": round(percentual, 2)
+            })
+
+        return jsonify(lista_falhas), 200
+
+    except Exception as e:
+        db_session.rollback()
+        print(f'Error: {str(e)}')
+
+        return jsonify({
+            'msg': "Erro interno do servidor"
+        }), 500
 
 @app.route('/get_itens', methods=['GET'])
 @jwt_required()
@@ -541,7 +635,8 @@ def get_checklist_id(var_id):
                     "msg": "Acesso negado"
                 }), 403
 
-        checklist_banco = select(Checklist_Turno).where(Checklist_Turno.policial_id == int(var_id)).order_by(Checklist_Turno.data_hora.desc())
+        checklist_banco = select(Checklist_Turno).where(Checklist_Turno.policial_id == int(var_id)).order_by(
+            Checklist_Turno.data_hora.desc())
         result_checklist = db.execute(checklist_banco).scalars().all()
         print('asdas', result_checklist)
         if not result_checklist:
@@ -1145,7 +1240,7 @@ def get_categorias():
 
 
 @app.route('/info_viatura/<var_id>', methods=['GET'])
-@role_required('admin')
+@jwt_required()
 @spec.validate(
     resp=Response(
         HTTP_200=ListaViaturas,
@@ -1202,17 +1297,13 @@ def info_viatura(var_id):
     db = db_session()
     try:
         print(var_id)
-        sql_vi = select(Viatura).where(Viatura.id_viatura == var_id)
-        result_v = db.execute(sql_vi).scalars()
+        sql_vi = select(Viatura).where(Viatura.id_viatura == int(var_id))
+        result_v = db.execute(sql_vi).scalar()
 
         if not result_v:
             return jsonify({'msg': "Valores não encontrados"}), 400
 
-        lista_vi = []
-        for vi in result_v:
-            lista_vi.append(vi.serialize())
-
-        return jsonify(lista_vi), 200
+        return jsonify(result_v.serialize()), 200
     except Exception as e:
         db.rollback()
         print(f'Error: {e}')
@@ -1376,6 +1467,7 @@ def login():
 
 
 @app.route('/post_policial', methods=['POST'])
+@jwt_required()
 @spec.validate(
     body=Request(PolicialEntrada),
     resp=Response(
@@ -1751,8 +1843,9 @@ relatorio_problema:{relatorio_problema}
     if not nivel_oleo or not viatura_id or not policial_id or not status_pneu or km_abertura < 0 or not giroflex or not sirene or not radio or not kit_emergencia:
         return jsonify({'msg': "Credenciais invalidas"}), 400
 
-    status_checklist = select(Checklist_Turno.status_check).where(
-        Checklist_Turno.viatura_id == int(viatura_id)).order_by(Checklist_Turno.data_hora.desc())
+    status_checklist = (select(Checklist_Turno.status_check).where(
+        Checklist_Turno.viatura_id == int(viatura_id))
+                        .order_by(Checklist_Turno.id_checklist.desc()))
     result_check = db_session.execute(status_checklist).scalars().first()
 
     if not result_check:
@@ -1760,14 +1853,58 @@ relatorio_problema:{relatorio_problema}
     else:
         if result_check == "abertura":
             status_check = "fechamento"
-        elif result_check == "fechamento":
+        else:
             status_check = "abertura"
 
+    viatura = select(Viatura).where(Viatura.id_viatura == int(viatura_id)).with_for_update()
+    result_v = db_session.execute(viatura).scalar_one_or_none()
+    print('viatura',result_v.status_atual)
+
+    if not result_v:
+        db_session.rollback()
+        return jsonify({"msg": "Viatura não encontrada"}), 400
+
+    pontos = 0
+
+    pontos += {"alto": 0, "medio": 1, "baixo": 2}[nivel_oleo]
+    pontos += {"ok": 0, "intermediario": 3, "ruim": 6}[status_pneu]
+
+    if giroflex == "falta":
+        pontos += 4
+
+    if sirene == "falta":
+        pontos += 3
+
+    if radio == "falta":
+        pontos += 4
+
+    if kit_emergencia == "falta":
+        pontos += 1
+
+    if pontos > 0:
+        status_viatura = "alerta"
+    else:
+        status_viatura = "disponivel"
+
+    if result_v.status_atual != "oficina":
+        result_v.status_atual = status_viatura
+
+    result_v.status_atual = status_viatura
+
     try:
-        new_p = Checklist_Turno(viatura_id=viatura_id, policial_id=policial_id, nivel_oleo=nivel_oleo,
-                                status_pneu=status_pneu, giroflex=giroflex, sirene=sirene, radio=radio,
-                                kit_emergencia=kit_emergencia, km_abertura=km_abertura,
-                                relatorio_problema=relatorio_problema, status_check=status_check)
+        new_p = Checklist_Turno(
+            viatura_id=viatura_id,
+            policial_id=policial_id,
+            nivel_oleo=nivel_oleo,
+            status_pneu=status_pneu,
+            giroflex=giroflex,
+            sirene=sirene,
+            radio=radio,
+            kit_emergencia=kit_emergencia,
+            km_abertura=km_abertura,
+            relatorio_problema=relatorio_problema,
+            status_check=status_check
+        )
         db_session.add(new_p)
         db_session.commit()
 
@@ -1855,6 +1992,19 @@ def post_ordem_servico():
         return jsonify({'msg': "Credenciais invalidas"}), 400
 
     try:
+        viatura = select(Viatura).where(
+            Viatura.id_viatura == int(viatura_id)
+        ).with_for_update()
+        result_v = db_session.execute(viatura).scalar_one_or_none()
+
+        if not result_v:
+            db_session.rollback()
+            return jsonify({"msg": "Viatura não encontrada"}), 400
+
+        if result_v.status_atual == "alerta" and status_os == "andamento":
+            result_v.status_atual = "oficina"
+
+
         new_p = Ordem_Servico(viatura_id=viatura_id, policial_id=policial_id, tipo_manutencao=tipo_manutencao,
                               status_os=status_os, custo_total=custo_total)
         db_session.add(new_p)

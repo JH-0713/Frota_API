@@ -78,7 +78,7 @@ class Viatura(Base):
     km_atual = Column(Float, nullable=False)
     prefixo = Column(String(125), nullable=False)
     modelo_id = Column(Integer, ForeignKey('carro_modelo.id_carro'))
-    status_atual = Column(Enum('disponivel','oficina','atencao'),default="disponivel", nullable=False)
+    status_atual = Column(Enum('disponivel','alerta','oficina'),default="disponivel", nullable=False)
 
     modelo_fk = relationship("Carro_Modelo", back_populates="viaturas")
     checklists = relationship("Checklist_Turno", back_populates="viatura")

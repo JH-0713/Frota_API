@@ -132,7 +132,7 @@ class ViaturaResposta(BaseModel):
     status_atual: Literal[
         "disponivel",
         "oficina",
-        "atencao"
+        "alerta"
     ]
 
 
@@ -302,7 +302,8 @@ class OrdemServicoResposta(BaseModel):
 class ListaOrdens(RootModel[list[OrdemServicoResposta]]):
     pass
 
-
+class ListaFalhas(RootModel[list[OrdemServicoResposta]]):
+    pass
 
 
 class OrdemItensEntrada(BaseModel):
