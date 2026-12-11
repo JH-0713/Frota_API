@@ -102,6 +102,7 @@ def token_expirado(jwt_header, jwt_payload):
 
 @app.route('/get_policiais', methods=['GET'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     resp=Response(
         HTTP_200=ListaPoliciais,
@@ -303,6 +304,7 @@ def get_count_viatura(var_status):
 
 @app.route('/get_count_falhas', methods=['GET'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     resp=Response(
         HTTP_200=ListaFalhas,
@@ -332,57 +334,33 @@ def get_count_falhas():
 
     Caso não existam registros, retorna uma lista vazia.
     """
-
     db = db_session()
 
     try:
-        falhas_banco = (
-            select(
-                Categoria.nome_categoria,
-                func.count(Ordem_Itens.id_lista)
-            )
-            .select_from(Ordem_Itens)
-            .join(
-                Ordem_Servico,
-                Ordem_Itens.os_id == Ordem_Servico.id_ordem
-            )
-            .join(
-                Itens_Manutencao,
-                Ordem_Itens.item_id == Itens_Manutencao.id_item
-            )
-            .join(
-                Categoria,
-                Itens_Manutencao.categoria_id == Categoria.id_categoria
-            )
-            .where(
-                Ordem_Servico.tipo_manutencao == 'corretiva'
-            )
-            .group_by(
-                Categoria.id_categoria,
-                Categoria.nome_categoria
-            )
-            .order_by(
-                func.count(Ordem_Itens.id_lista).desc()
-            )
-        )
+        falhas_banco = select(Ordem_Itens)
+        result_falhas = db.execute(falhas_banco).scalars().all()
+        motivos = {}
 
-        result_falhas = db.execute(falhas_banco).all()
+        for i in result_falhas:
+            if i.ordem.status_os in ['andamento', 'concluida']:
+                nome = i.item.categoria.nome_categoria
+                motivos[nome] = motivos.get(nome, 0) + 1
 
-        total_falhas = sum(
-            quantidade for nome, quantidade in result_falhas
-        )
-
+        total_falhas = sum(motivos.values())
         lista_falhas = []
 
-        for nome, quantidade in result_falhas:
-
+        for nome, quantidade in motivos.items():
             percentual = (quantidade / total_falhas) * 100
-
             lista_falhas.append({
                 "motivo": nome.replace("_", " ").capitalize(),
                 "quantidade": quantidade,
                 "percentual": round(percentual, 2)
             })
+
+        lista_falhas.sort(
+            key=lambda i: i["quantidade"],
+            reverse=True
+        )
 
         return jsonify(lista_falhas), 200
 
@@ -396,6 +374,7 @@ def get_count_falhas():
 
 @app.route('/get_itens', methods=['GET'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     resp=Response(
         HTTP_200=ListaItens,
@@ -638,8 +617,7 @@ def get_checklist_id(var_id):
         checklist_banco = select(Checklist_Turno).where(Checklist_Turno.policial_id == int(var_id)).order_by(
             Checklist_Turno.data_hora.desc())
         result_checklist = db.execute(checklist_banco).scalars().all()
-        print('asdas', result_checklist)
-        if not result_checklist:
+        if not result_checklist and result_checklist != []:
             return jsonify({'msg': "Credenciais invalidas"}), 400
         lista_c = []
         for c in result_checklist:
@@ -843,7 +821,6 @@ def get_ordem():
               },
               "data_abertura": "Wed, 02 Dec 2026 12:00:00 GMT",
               "data_fechamento": null,
-              "tipo_manutencao": "preventiva",
               "status_os": "andamento",
               "custo_total": 100.0
           }
@@ -884,6 +861,7 @@ def get_ordem():
 
 @app.route('/get_ordem_itens', methods=['GET'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     resp=Response(
         HTTP_200=ListaOrdemItens,
@@ -929,7 +907,6 @@ def get_ordem_itens():
                   },
                   "data_abertura": "Wed, 02 Dec 2026 12:00:00 GMT",
                   "data_fechamento": null,
-                  "tipo_manutencao": "preventiva",
                   "status_os": "andamento",
                   "custo_total": 100.0
               },
@@ -978,6 +955,7 @@ def get_ordem_itens():
 
 @app.route('/get_carros', methods=['GET'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     resp=Response(
         HTTP_200=ListaCarros,
@@ -1044,6 +1022,7 @@ def get_carros():
 
 @app.route('/get_cargos', methods=['GET'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     resp=Response(
         HTTP_200=ListaCargos,
@@ -1177,6 +1156,7 @@ def get_cargos_cadastro():
 
 @app.route('/get_categorias', methods=['GET'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     resp=Response(
         HTTP_200=ListaCategorias,
@@ -1243,7 +1223,7 @@ def get_categorias():
 @jwt_required()
 @spec.validate(
     resp=Response(
-        HTTP_200=ListaViaturas,
+        HTTP_200=ViaturaResposta,
         HTTP_400=Mensagem,
         HTTP_500=Mensagem,
     ),
@@ -1299,10 +1279,12 @@ def info_viatura(var_id):
         print(var_id)
         sql_vi = select(Viatura).where(Viatura.id_viatura == int(var_id))
         result_v = db.execute(sql_vi).scalar()
+        print('res',result_v.serialize())
 
         if not result_v:
             return jsonify({'msg': "Valores não encontrados"}), 400
 
+        print('res', result_v.serialize())
         return jsonify(result_v.serialize()), 200
     except Exception as e:
         db.rollback()
@@ -1468,6 +1450,7 @@ def login():
 
 @app.route('/post_policial', methods=['POST'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(PolicialEntrada),
     resp=Response(
@@ -1568,6 +1551,7 @@ def post_policial():
 
 @app.route('/post_viatura', methods=['POST'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(ViaturaEntrada),
     resp=Response(
@@ -1666,6 +1650,7 @@ def post_viatura():
 
 @app.route('/post_item', methods=['POST'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(ItemEntrada),
     resp=Response(
@@ -2024,6 +2009,7 @@ def post_ordem_servico():
 
 @app.route('/post_ordem_itens', methods=['POST'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(OrdemItensEntrada),
     resp=Response(
@@ -2109,6 +2095,7 @@ def post_ordem_itens():
 
 @app.route('/post_cargo', methods=['POST'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(CargoEntrada),
     resp=Response(
@@ -2186,6 +2173,7 @@ def post_cargo():
 
 @app.route('/post_modelo', methods=['POST'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(CarroEntrada),
     resp=Response(
@@ -2259,6 +2247,7 @@ def post_modelo():
 
 @app.route('/post_categoria', methods=['POST'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(CategoriaEntrada),
     resp=Response(
@@ -2330,6 +2319,7 @@ def post_categoria():
 
 @app.route('/put_policial/<var_id>', methods=['PUT'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(PolicialAtualizar),
     resp=Response(
@@ -2414,6 +2404,7 @@ def put_policial(var_id):
 
 @app.route('/put_viatura/<var_id>', methods=['PUT'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(ViaturaEntrada),
     resp=Response(
@@ -2500,6 +2491,7 @@ def put_viatura(var_id):
 
 @app.route('/put_item/<var_id>', methods=['PUT'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(ItemAtualizar),
     resp=Response(
@@ -2590,6 +2582,7 @@ def put_item(var_id):
 
 @app.route('/put_checklist_turno/<var_id>', methods=['PUT'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(ChecklistAtualizar),
     resp=Response(
@@ -2694,6 +2687,7 @@ def put_checklist_turno(var_id):
 
 @app.route('/put_ordem_servico/<var_id>', methods=['PUT'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(OrdemServicoEntrada),
     resp=Response(
@@ -2718,7 +2712,6 @@ def put_ordem_servico(var_id):
     {
         "viatura_id": "inteiro (obrigatório) - ID da viatura",
         "policial_id": "inteiro (obrigatório) - ID do policial",
-        "tipo_manutencao": "string (obrigatório) - preventiva ou corretiva",
         "status_os": "string (obrigatório) - andamento ou concluida",
         "custo_total": "float (obrigatório) - Custo total"
     }
@@ -2759,16 +2752,14 @@ def put_ordem_servico(var_id):
         dados = request.get_json()
         viatura_id = dados.get('viatura_id')
         policial_id = dados.get('policial_id')
-        tipo_manutencao = dados.get('tipo_manutencao')
         status_os = dados.get('status_os')
         custo_total = dados.get('custo_total')
-        if not viatura_id or not policial_id or not tipo_manutencao or not status_os or not custo_total:
+        if not viatura_id or not policial_id or not status_os or not custo_total:
             return jsonify({'msg': "Credenciais invalidas"}), 400
 
         try:
             result.viatura_id = viatura_id
             result.policial_id = policial_id
-            result.tipo_manutencao = tipo_manutencao
             result.status_os = status_os
             result.custo_total = custo_total
             db_session.commit()
@@ -2782,6 +2773,7 @@ def put_ordem_servico(var_id):
 
 @app.route('/put_ordem_itens/<var_id>', methods=['PUT'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(OrdemItensEntrada),
     resp=Response(
@@ -2862,6 +2854,7 @@ def put_ordem_itens(var_id):
 
 @app.route('/delete_policial/<var_id>', methods=['DELETE'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(ViaturaEntrada),
     resp=Response(
@@ -2922,6 +2915,7 @@ def delete_policial(var_id):
 
 @app.route('/delete_viatura/<var_id>', methods=['DELETE'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     resp=Response(
         HTTP_200=Mensagem,
@@ -2981,6 +2975,7 @@ def delete_viatura(var_id):
 
 @app.route('/delete_item/<var_id>', methods=['DELETE'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(ViaturaEntrada),
     resp=Response(
@@ -3041,6 +3036,7 @@ def delete_item(var_id):
 
 @app.route('/delete_checklist/<var_id>', methods=['DELETE'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(ViaturaEntrada),
     resp=Response(
@@ -3101,6 +3097,7 @@ def delete_checklist(var_id):
 
 @app.route('/delete_ordem_servico/<var_id>', methods=['DELETE'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(ViaturaEntrada),
     resp=Response(
@@ -3161,6 +3158,7 @@ def delete_ordem_servico(var_id):
 
 @app.route('/delete_ordem_itens/<var_id>', methods=['DELETE'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(ViaturaEntrada),
     resp=Response(
@@ -3221,6 +3219,7 @@ def delete_ordem_itens(var_id):
 
 @app.route('/pesquisar_policial', methods=['POST'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(PesquisaPolicial),
     resp=Response(
@@ -3387,6 +3386,7 @@ def pesquisar_viatura():
 
 @app.route('/pesquisar_itens', methods=['POST'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(PesquisaItem),
     resp=Response(
@@ -3465,6 +3465,7 @@ def pesquisar_itens():
 
 @app.route('/pesquisar_check', methods=['POST'])
 @jwt_required()
+@role_required("admin")
 @spec.validate(
     body=Request(PesquisaViatura),
     resp=Response(

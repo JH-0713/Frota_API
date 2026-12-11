@@ -151,6 +151,7 @@ class Checklist_Turno(Base):
 
     viatura = relationship("Viatura", back_populates="checklists")
     policial = relationship("Policial", back_populates="checklists")
+    ordem_itens = relationship("Ordem_Itens", back_populates="checklist")
 
 
     def serialize(self):
@@ -181,10 +182,9 @@ class Ordem_Servico(Base):
 
     data_abertura = Column(DateTime, nullable=False, default=func.now())
     data_fechamento = Column(DateTime)
-    tipo_manutencao = Column(Enum('preventiva','corretiva'), nullable=False)
 
-    status_os = Column(Enum('andamento','concluida'), nullable=False)
-    custo_total = Column(Float, nullable=False)
+    status_os = Column(Enum('solicitada','andamento','concluida','cancelada'), nullable=False)
+    custo_total = Column(Float, nullable=False, default=0.0)
 
     viatura = relationship("Viatura", back_populates="ordens_servico")
     policial = relationship("Policial", back_populates="ordens_servico")
@@ -197,7 +197,6 @@ class Ordem_Servico(Base):
             "policial": self.policial.serialize(),
             "data_abertura": self.data_abertura,
             "data_fechamento": self.data_fechamento,
-            "tipo_manutencao": self.tipo_manutencao,
             "status_os": self.status_os,
             "custo_total": self.custo_total,
 
@@ -207,7 +206,7 @@ class Ordem_Servico(Base):
 
 class Ordem_Itens(Base):
     __tablename__ = 'ordem_itens'
-    id_lista = Column(Integer, primary_key=True)
+    id_os_item = Column(Integer, primary_key=True)
     os_id = Column(Integer, ForeignKey('ordem_servico.id_ordem'))
     item_id = Column(Integer, ForeignKey('itens_manutencao.id_item'))
 
@@ -216,7 +215,7 @@ class Ordem_Itens(Base):
 
     def serialize(self):
         dados = {
-            "id_lista": self.id_lista,
+            "id_os_item": self.id_os_item,
             "ordem": self.ordem.serialize(),
             "item": self.item.serialize(),
 
