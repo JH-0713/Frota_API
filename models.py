@@ -145,7 +145,7 @@ class Checklist_Turno(Base):
     radio = Column(Enum('ok','falta'), nullable=False)
     kit_emergencia = Column(Enum('ok','falta'), nullable=False)
 
-    status_check = Column(Enum('abertura','fechamento'), nullable=False, default='abertura')
+    status_check = Column(Enum('abertura','fechamento','impedida'), nullable=False, default='abertura')
     km_abertura = Column(Float, nullable=False)
     relatorio_problema = Column(Text, nullable=False)
 
@@ -202,12 +202,12 @@ class Ordem_Servico(Base):
     policial_id = Column(Integer, ForeignKey('policial.id_policial'))
     falha_id = Column(Integer, ForeignKey('falha_viatura.id_falha'))
 
-    motivo_cancelamento = Column(Text, nullable=True)
+    motivo_cancelamento = Column(Text)
 
     data_abertura = Column(DateTime, nullable=False, default=func.now())
     data_fechamento = Column(DateTime)
 
-    status_os = Column(Enum('identificada','solicitada','aceita','andamento','concluida','cancelada'), nullable=False)
+    status_os = Column(Enum('solicitada','aceita','andamento','concluida','cancelada'), nullable=False)
     custo_total = Column(Float, nullable=False, default=0.0)
 
     policial = relationship("Policial", back_populates="ordens_servico")
@@ -217,11 +217,8 @@ class Ordem_Servico(Base):
     def serialize(self):
         dados = {
             "id_ordem": self.id_ordem,
-            "viatura": self.viatura.serialize(),
             "policial": self.policial.serialize(),
-            "checklist": self.checklist.serialize(),
-            "problema": self.problema,
-            "descricao_problema": self.descricao_problema,
+            "falha": self.falha.serialize(),
             "motivo_cancelamento": self.motivo_cancelamento,
             "data_abertura": self.data_abertura,
             "data_fechamento": self.data_fechamento,
@@ -246,6 +243,5 @@ class Ordem_Itens(Base):
             "id_os_item": self.id_os_item,
             "ordem": self.ordem.serialize(),
             "item": self.item.serialize(),
-            "status_item": self.status_item,
         }
         return dados

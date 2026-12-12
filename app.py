@@ -12,6 +12,7 @@ from datetime import timedelta, datetime
 from flask_pydantic_spec import FlaskPydanticSpec, Request, Response
 from functools import wraps
 from schemas import *
+from math import isfinite
 
 load_dotenv()
 
@@ -165,50 +166,41 @@ def cadastrar_falhas(checklist, viatura):
     resp=Response(
         HTTP_200=ListaPoliciais,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Policiais"]
 )
 def get_policiais():
     """
-    **API para Consulta de Policiais**
+    **API — Get policiais**
 
     ### Endpoint:
     GET /get_policiais
 
-    ### Parâmetros de Entrada:
-    Não possui parâmetros de entrada.
+    ### Finalidade:
+    Consulta todos os policiais cadastrados.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Lista retornada com sucesso.
-      ```json
-      [
-          {
-              "id_policial": 1,
-              "nome": "string",
-              "email": "string",
-              "cargo_patente": "string",
-              "matricula": "string",
-              "papel": "usuario"
-          }
-      ]
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: o serialize atual inclui o hash da senha no objeto policial. O campo foi omitido do exemplo por segurança; remova-o do retorno real antes de validar a resposta.
-
-    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    * **200 OK:** `ListaPoliciais`.
+    * **400 Bad Request:** `Mensagem`.
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -232,49 +224,38 @@ def get_policiais():
     resp=Response(
         HTTP_200=ListaViaturas,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Viaturas"]
 )
 def get_viaturas():
     """
-    **API para Consulta de Viaturas**
+    **API — Get viaturas**
 
     ### Endpoint:
     GET /get_viaturas
 
-    ### Parâmetros de Entrada:
-    Não possui parâmetros de entrada.
+    ### Finalidade:
+    Consulta todas as viaturas, inclusive em alerta ou oficina.
+
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Lista retornada com sucesso.
-      ```json
-      [
-          {
-              "id_viatura": 1,
-              "placa": "string",
-              "ano": "string",
-              "km_atual": 100.0,
-              "prefixo": "string",
-              "modelo": "string",
-              "status_atual": "disponivel"
-          }
-      ]
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    * **200 OK:** `ListaViaturas`.
+    * **400 Bad Request:** `Mensagem`.
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -299,48 +280,38 @@ def get_viaturas():
     resp=Response(
         HTTP_200=ContagemViatura,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Viaturas"]
 )
 def get_count_viatura(var_status):
     """
-    **API para Contagem de Viaturas por Status**
+    **API — Get count viatura**
 
     ### Endpoint:
     GET /get_count_viatura/{var_status}
 
-    ### Parâmetros de Path:
-    * `var_status`: string (obrigatório) - Status da viatura.
-        * disponivel
-        * oficina
-        * alerta
+    ### Finalidade:
+    Conta viaturas pelo status informado: disponivel, alerta ou oficina. Não desconta viaturas com turno aberto.
 
-    ### Parâmetros de Entrada:
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    * `var_status`: string — status da viatura.
+
+    ### Parâmetros de Entrada (JSON):
     Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Quantidade de viaturas com o status informado.
-      ```json
-      10
-      ```
-
-    * **400 Bad Request:** Resultado nulo da consulta.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "Erro interno do servidor"
-      }
-      ```
-
-    Observação: caso não existam viaturas com o status
-    informado, a contagem retorna zero.
+    * **200 OK:** `ContagemViatura`.
+    * **400 Bad Request:** `Mensagem`.
+      - Status da viatura invalido
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     if var_status not in ['disponivel', 'oficina', 'alerta']:
         return jsonify({"msg": "Status da viatura invalido"}), 400
@@ -366,11 +337,40 @@ def get_count_viatura(var_status):
 @spec.validate(
     resp=Response(
         HTTP_200=ListaFalhas,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Ordens de Serviço"]
 )
 def get_count_falhas():
+    """
+    **API — Get count falhas**
+
+    ### Endpoint:
+    GET /get_count_falhas
+
+    ### Finalidade:
+    Agrupa todas as falhas históricas por problema e calcula quantidade e percentual. Retorna lista vazia quando não há falhas.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** `ListaFalhas`.
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
+    """
     db = db_session()
 
     try:
@@ -417,47 +417,41 @@ def get_count_falhas():
     resp=Response(
         HTTP_200=ListaItens,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Itens de Manutenção"]
 )
 def get_itens():
     """
-    **API para Consulta de Itens de Manutenção**
+    **API — Get itens**
 
     ### Endpoint:
     GET /get_itens
 
-    ### Parâmetros de Entrada:
-    Não possui parâmetros de entrada.
+    ### Finalidade:
+    Consulta o catálogo de itens de manutenção.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Lista retornada com sucesso.
-      ```json
-      [
-          {
-              "id_item": 1,
-              "nome_item": "string",
-              "descricao": "string",
-              "categoria": "string",
-              "valor_unitario": 100.0
-          }
-      ]
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    * **200 OK:** `ListaItens`.
+    * **400 Bad Request:** `Mensagem`.
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -482,72 +476,38 @@ def get_itens():
     resp=Response(
         HTTP_200=ListaChecklists,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Checklists"]
 )
 def get_checklists():
     """
-    **API para Consulta de Checklists**
+    **API — Get checklists**
 
     ### Endpoint:
-    GET /get_checklist
+    GET /get_checklists
 
-    ### Parâmetros de Entrada:
-    Não possui parâmetros de entrada.
+    ### Finalidade:
+    Consulta todas as checklists, ordenadas por data decrescente. O Mobile depende desta consulta para identificar ocupação; o retorno atual não restringe o histórico de outros policiais.
+
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Lista retornada com sucesso.
-      ```json
-      [
-          {
-              "id_checklist": 1,
-              "viatura": {
-                  "id_viatura": 1,
-                  "placa": "string",
-                  "ano": "string",
-                  "km_atual": 100.0,
-                  "prefixo": "string",
-                  "modelo": "string",
-                  "status_atual": "disponivel"
-              },
-              "policial": {
-                  "id_policial": 1,
-                  "nome": "string",
-                  "email": "string",
-                  "cargo_patente": "string",
-                  "matricula": "string",
-                  "papel": "usuario"
-              },
-              "data_hora": "Wed, 02 Dec 2026 12:00:00 GMT",
-              "nivel_oleo": "alto",
-              "status_pneu": "ok",
-              "giroflex": "ok",
-              "sirene": "ok",
-              "radio": "ok",
-              "kit_emergencia": "ok",
-              "km_abertura": 100.0,
-              "relatorio_problema": "nenhum",
-              "status_check": "abertura"
-          }
-      ]
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: o serialize atual inclui o hash da senha no objeto policial. O campo foi omitido do exemplo por segurança; remova-o do retorno real antes de validar a resposta.
-
-    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    * **200 OK:** `ListaChecklists`.
+    * **400 Bad Request:** `Mensagem`.
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -565,12 +525,80 @@ def get_checklists():
         return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
+@app.route('/info_checklist/<var_id>', methods=['GET'])
+@jwt_required()
+@spec.validate(
+    resp=Response(
+        HTTP_200=ChecklistResposta,
+        HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
+        HTTP_500=Mensagem,
+    ),
+    tags=["Checklists"]
+)
+def info_checklist(var_id):
+    """
+    **API — Info checklist**
+
+    ### Endpoint:
+    GET /info_checklist/{var_id}
+
+    ### Finalidade:
+    Consulta uma checklist pelo ID. Permite acesso ao proprietário ou a administrador conforme papel do JWT.
+
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** `ChecklistResposta`.
+    * **400 Bad Request:** `Mensagem`.
+      - Checklist não encontrada
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
+    """
+    db = db_session()
+
+    try:
+        id_policial = int(get_jwt_identity())
+
+        check_banco = select(Checklist_Turno).where(Checklist_Turno.id_checklist == int(var_id))
+
+        result_check = db.execute(check_banco).scalars().first()
+
+        if not result_check:
+            return jsonify({'msg': "Checklist não encontrada"}), 400
+
+        # Verifica se o policial possui acesso à checklist
+        if result_check.policial_id != id_policial:
+            if get_jwt().get("papel") != "admin":
+                return jsonify({'msg': "Acesso negado"}), 403
+
+        return jsonify(result_check.serialize()), 200
+
+    except Exception as e:
+        db_session.rollback()
+        print(f'Error: {str(e)}')
+        return jsonify({'msg': "Erro interno do servidor"}), 500
+
+
 @app.route('/get_checklist_id/<var_id>', methods=['GET'])
 @jwt_required()
 @spec.validate(
     resp=Response(
         HTTP_200=ListaChecklists,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
         HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
@@ -578,69 +606,33 @@ def get_checklists():
 )
 def get_checklist_id(var_id):
     """
-    **API para Consulta de Checklists**
+    **API — Get checklist id**
 
     ### Endpoint:
-    GET /get_checklists_id/<var_id>
+    GET /get_checklist_id/{var_id}
 
-    ### Parâmetros de Entrada:
-    Não possui parâmetros de entrada.
+    ### Finalidade:
+    Consulta o histórico do policial informado. Permite acesso ao próprio policial ou a administrador conforme papel do JWT. Retorna 400 quando não há registros.
+
+    ### Autenticação:
+    JWT obrigatório.
 
     ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - ID do policial.
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Lista retornada com sucesso.
-      ```json
-      [
-          {
-              "id_checklist": 1,
-              "viatura": {
-                  "id_viatura": 1,
-                  "placa": "string",
-                  "ano": "string",
-                  "km_atual": 100.0,
-                  "prefixo": "string",
-                  "modelo": "string",
-                  "status_atual": "disponivel"
-              },
-              "policial": {
-                  "id_policial": 1,
-                  "nome": "string",
-                  "email": "string",
-                  "cargo_patente": "string",
-                  "matricula": "string",
-                  "papel": "usuario"
-              },
-              "data_hora": "Wed, 02 Dec 2026 12:00:00 GMT",
-              "nivel_oleo": "alto",
-              "status_pneu": "ok",
-              "giroflex": "ok",
-              "sirene": "ok",
-              "radio": "ok",
-              "kit_emergencia": "ok",
-              "km_abertura": 100.0,
-              "relatorio_problema": "nenhum",
-              "status_check": "abertura"
-          }
-      ]
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: o serialize atual inclui o hash da senha no objeto policial. O campo foi omitido do exemplo por segurança; remova-o do retorno real antes de validar a resposta.
-
-    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    * **200 OK:** `ListaChecklists`.
+    * **400 Bad Request:** `Mensagem`.
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -655,7 +647,7 @@ def get_checklist_id(var_id):
         checklist_banco = select(Checklist_Turno).where(Checklist_Turno.policial_id == int(var_id)).order_by(
             Checklist_Turno.data_hora.desc())
         result_checklist = db.execute(checklist_banco).scalars().all()
-        if not result_checklist and result_checklist != []:
+        if not result_checklist:
             return jsonify({'msg': "Credenciais invalidas"}), 400
         lista_c = []
         for c in result_checklist:
@@ -673,40 +665,37 @@ def get_checklist_id(var_id):
     resp=Response(
         HTTP_200=ContagemChecklist,
         HTTP_400=Mensagem,
-        HTTP_500=Mensagem
+        HTTP_401=Mensagem,
+        HTTP_500=Mensagem,
     ),
     tags=["Checklists"]
 )
 def get_count_check(var_id):
     """
-    **API para Contagem de Checklists**
+    **API — Get count check**
 
     ### Endpoint:
     GET /get_count_check/{var_id}
 
-    ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador do registro do policial.
+    ### Finalidade:
+    Conta todas as checklists do policial informado, inclusive impedidas. A implementação atual não restringe o ID ao usuário autenticado.
 
-    ### Parâmetros de Entrada:
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
     Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      0
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **200 OK:** `ContagemChecklist`.
+    * **400 Bad Request:** `Mensagem`.
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -731,71 +720,38 @@ def get_count_check(var_id):
     resp=Response(
         HTTP_200=ChecklistResposta,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Checklists"]
 )
 def get_dados_check(var_id):
     """
-    **API para Consulta do Último Checklist**
+    **API — Get dados check**
 
     ### Endpoint:
     GET /get_dados_check/{var_id}
 
-    ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador do registro do policial.
+    ### Finalidade:
+    Consulta a última checklist do policial pelo maior ID, inclusive impedida. A implementação atual não restringe o ID ao usuário autenticado.
 
-    ### Parâmetros de Entrada:
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
     Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      {
-          "id_checklist": 1,
-          "viatura": {
-              "id_viatura": 1,
-              "placa": "string",
-              "ano": "string",
-              "km_atual": 100.0,
-              "prefixo": "string",
-              "modelo": "string",
-              "status_atual": "disponivel"
-          },
-          "policial": {
-              "id_policial": 1,
-              "nome": "string",
-              "email": "string",
-              "cargo_patente": "string",
-              "matricula": "string",
-              "papel": "usuario"
-          },
-          "data_hora": "string",
-          "nivel_oleo": "alto",
-          "status_pneu": "ok",
-          "giroflex": "ok",
-          "sirene": "ok",
-          "radio": "ok",
-          "kit_emergencia": "ok",
-          "km_abertura": 100.0,
-          "relatorio_problema": "string",
-          "status_check": "abertura"
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Checklist não encontrada"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: o serialize atual inclui o hash da senha; remova-o do retorno.
+    * **200 OK:** `ChecklistResposta`.
+    * **400 Bad Request:** `Mensagem`.
+      - Checklist não encontrada
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -820,66 +776,38 @@ def get_dados_check(var_id):
     resp=Response(
         HTTP_200=ListaOrdens,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Ordens de Serviço"]
 )
 def get_ordem():
     """
-    **API para Consulta de Ordens de Serviço**
+    **API — Get ordem**
 
     ### Endpoint:
     GET /get_ordem
 
-    ### Parâmetros de Entrada:
-    Não possui parâmetros de entrada.
+    ### Finalidade:
+    Consulta todas as ordens de serviço com falha e policial relacionados. Atualmente não filtra pelo solicitante.
+
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Lista retornada com sucesso.
-      ```json
-      [
-          {
-              "id_ordem": 1,
-              "viatura": {
-                  "id_viatura": 1,
-                  "placa": "string",
-                  "ano": "string",
-                  "km_atual": 100.0,
-                  "prefixo": "string",
-                  "modelo": "string",
-                  "status_atual": "disponivel"
-              },
-              "policial": {
-                  "id_policial": 1,
-                  "nome": "string",
-                  "email": "string",
-                  "cargo_patente": "string",
-                  "matricula": "string",
-                  "papel": "usuario"
-              },
-              "data_abertura": "Wed, 02 Dec 2026 12:00:00 GMT",
-              "data_fechamento": null,
-              "status_os": "andamento",
-              "custo_total": 100.0
-          }
-      ]
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: o serialize atual inclui o hash da senha no objeto policial. O campo foi omitido do exemplo por segurança; remova-o do retorno real antes de validar a resposta.
-
-    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    * **200 OK:** `ListaOrdens`.
+    * **400 Bad Request:** `Mensagem`.
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -904,76 +832,41 @@ def get_ordem():
     resp=Response(
         HTTP_200=ListaOrdemItens,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Ordens de Itens"]
 )
 def get_ordem_itens():
     """
-    **API para Consulta de Ordens de Itens**
+    **API — Get ordem itens**
 
     ### Endpoint:
     GET /get_ordem_itens
 
-    ### Parâmetros de Entrada:
-    Não possui parâmetros de entrada.
+    ### Finalidade:
+    Consulta os vínculos entre ordens de serviço e itens de manutenção.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Lista retornada com sucesso.
-      ```json
-      [
-          {
-              "id_lista": 1,
-              "ordem": {
-                  "id_ordem": 1,
-                  "viatura": {
-                      "id_viatura": 1,
-                      "placa": "string",
-                      "ano": "string",
-                      "km_atual": 100.0,
-                      "prefixo": "string",
-                      "modelo": "string",
-                      "status_atual": "disponivel"
-                  },
-                  "policial": {
-                      "id_policial": 1,
-                      "nome": "string",
-                      "email": "string",
-                      "cargo_patente": "string",
-                      "matricula": "string",
-                      "papel": "usuario"
-                  },
-                  "data_abertura": "Wed, 02 Dec 2026 12:00:00 GMT",
-                  "data_fechamento": null,
-                  "status_os": "andamento",
-                  "custo_total": 100.0
-              },
-              "item": {
-                  "id_item": 1,
-                  "nome_item": "string",
-                  "descricao": "string",
-                  "categoria": "string",
-                  "valor_unitario": 100.0
-              }
-          }
-      ]
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: o serialize atual inclui o hash da senha no objeto policial. O campo foi omitido do exemplo por segurança; remova-o do retorno real antes de validar a resposta.
-
-    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    * **200 OK:** `ListaOrdemItens`.
+    * **400 Bad Request:** `Mensagem`.
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -998,45 +891,41 @@ def get_ordem_itens():
     resp=Response(
         HTTP_200=ListaCarros,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Carros"]
 )
 def get_carros():
     """
-    **API para Consulta de Modelos de Carros**
+    **API — Get carros**
 
     ### Endpoint:
     GET /get_carros
 
-    ### Parâmetros de Entrada:
-    Não possui parâmetros de entrada.
+    ### Finalidade:
+    Consulta os modelos de carros cadastrados.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Lista retornada com sucesso.
-      ```json
-      [
-          {
-              "id_carro": 1,
-              "modelo": "string",
-              "marca": "string"
-          }
-      ]
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    * **200 OK:** `ListaCarros`.
+    * **400 Bad Request:** `Mensagem`.
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -1065,45 +954,41 @@ def get_carros():
     resp=Response(
         HTTP_200=ListaCargos,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Cargos"]
 )
 def get_cargos():
     """
-    **API para Consulta de Cargos**
+    **API — Get cargos**
 
     ### Endpoint:
     GET /get_cargos
 
-    ### Parâmetros de Entrada:
-    Não possui parâmetros de entrada.
+    ### Finalidade:
+    Consulta os cargos cadastrados.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Lista retornada com sucesso.
-      ```json
-      [
-          {
-              "id_cargo": "int",
-              "nome_cargo": "string",
-              "categoria": "string",
-          }
-      ]
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Valores não encontrados"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    * **200 OK:** `ListaCargos`.
+    * **400 Bad Request:** `Mensagem`.
+      - Valores não encontrados
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -1137,39 +1022,29 @@ def get_cargos():
 )
 def get_cargos_cadastro():
     """
-    **API para Consulta de Cargos**
+    **API — Get cargos cadastro**
 
     ### Endpoint:
-    GET /get_cargos
+    GET /get_cargos_cadastro
 
-    ### Parâmetros de Entrada:
-    Não possui parâmetros de entrada.
+    ### Finalidade:
+    Consulta os cargos para preenchimento do formulário público de cadastro.
+
+    ### Autenticação:
+    Não exige token na versão atual.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Lista retornada com sucesso.
-      ```json
-      [
-          {
-              "id_cargo": "int",
-              "nome_cargo": "string",
-              "categoria": "string",
-          }
-      ]
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Valores não encontrados"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    * **200 OK:** `ListaCargos`.
+    * **400 Bad Request:** `Mensagem`.
+      - Valores não encontrados
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -1199,44 +1074,41 @@ def get_cargos_cadastro():
     resp=Response(
         HTTP_200=ListaCategorias,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Categorias"]
 )
 def get_categorias():
     """
-    **API para Consulta de Categorias**
+    **API — Get categorias**
 
     ### Endpoint:
     GET /get_categorias
 
-    ### Parâmetros de Entrada:
-    Não possui parâmetros de entrada.
+    ### Finalidade:
+    Consulta as categorias dos itens de manutenção.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Lista retornada com sucesso.
-      ```json
-      [
-          {
-              "id_categoria": 1,
-              "nome_categoria": "string"
-          }
-      ]
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Valores não encontrados"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: uma consulta sem registros pode retornar uma lista vazia com HTTP 200.
+    * **200 OK:** `ListaCategorias`.
+    * **400 Bad Request:** `Mensagem`.
+      - Valores não encontrados
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     db = db_session()
     try:
@@ -1257,79 +1129,6 @@ def get_categorias():
         return jsonify({'msg': "Erro interno do servidor"}), 500
 
 
-@app.route('/info_viatura/<var_id>', methods=['GET'])
-@jwt_required()
-@spec.validate(
-    resp=Response(
-        HTTP_200=ViaturaResposta,
-        HTTP_400=Mensagem,
-        HTTP_500=Mensagem,
-    ),
-    tags=["Viaturas"]
-)
-def info_viatura(var_id):
-    """
-    **API para Consulta de Viatura por ID**
-
-    ### Endpoint:
-    GET /info_viatura/{var_id}
-
-    ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador do registro.
-
-    ### Parâmetros de Entrada:
-    Não possui corpo JSON.
-
-    ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      [
-          {
-              "id_viatura": 1,
-              "placa": "string",
-              "ano": "string",
-              "km_atual": 100.0,
-              "prefixo": "string",
-              "modelo": "string",
-              "status_atual": "disponivel"
-          }
-      ]
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Valores não encontrados"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    A consulta pode retornar uma lista vazia com HTTP 200.
-
-    Observação adicional: Se não houver registros, a consulta pode retornar [] com HTTP 200.
-    """
-    db = db_session()
-    try:
-        print(var_id)
-        sql_vi = select(Viatura).where(Viatura.id_viatura == int(var_id))
-        result_v = db.execute(sql_vi).scalar()
-        print('res', result_v.serialize())
-
-        if not result_v:
-            return jsonify({'msg': "Valores não encontrados"}), 400
-
-        print('res', result_v.serialize())
-        return jsonify(result_v.serialize()), 200
-    except Exception as e:
-        db.rollback()
-        print(f'Error: {e}')
-        return jsonify({'msg': "Erro interno do servidor"}), 500
-
-
 @app.route('/log_policial', methods=['GET'])
 @jwt_required()
 @spec.validate(
@@ -1341,25 +1140,29 @@ def info_viatura(var_id):
 )
 def obter_policial():
     """
-**API para Consulta do Policial Autenticado**
+    **API — Obter policial**
 
-### Endpoint:
-GET /log_policial
+    ### Endpoint:
+    GET /log_policial
 
-### Parâmetros de Entrada:
-Não possui corpo JSON nem parâmetros de Path.
+    ### Finalidade:
+    Consulta os dados do policial identificado pelo token JWT.
 
-### Autenticação:
-O ID do policial é obtido pelo token JWT.
+    ### Autenticação:
+    JWT obrigatório.
 
-### Respostas (JSON):
+    ### Parâmetros de Path:
+    Não possui.
 
-* 200 OK:
-  Dados do policial autenticado.
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
 
-* 401 Unauthorized:
-  Policial não encontrado ou token inválido.
-"""
+    ### Respostas (JSON):
+    * **200 OK:** `PolicialResposta`.
+    * **401 Unauthorized:** `Mensagem`.
+      - Policial não encontrada
+      - Token não informado, inválido ou expirado.
+    """
     var_id = int(get_jwt_identity())
 
     policial = db_session.get(Policial, var_id)
@@ -1375,12 +1178,40 @@ O ID do policial é obtido pelo token JWT.
 @spec.validate(
     resp=Response(
         HTTP_200=ListaFalhasViatura,
+        HTTP_401=Mensagem,
         HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Falhas"]
 )
 def get_falhas():
+    """
+    **API — Get falhas**
+
+    ### Endpoint:
+    GET /get_falhas
+
+    ### Finalidade:
+    Consulta todas as falhas para administrador; para usuário comum, retorna falhas de viaturas que ele já inspecionou.
+
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    Não possui corpo JSON.
+
+    ### Respostas (JSON):
+    * **200 OK:** `ListaFalhasViatura`.
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
+    """
     try:
         policial_id = int(get_jwt_identity())
         result_p = db_session.get(Policial, policial_id)
@@ -1423,60 +1254,34 @@ def get_falhas():
 )
 def login():
     """
-    **API para Login**
+    **API — Login**
 
     ### Endpoint:
     POST /login
 
+    ### Finalidade:
+    Valida e-mail e senha e gera token JWT com o ID do policial e o papel. A validade configurada é de 40 minutos.
+
+    ### Autenticação:
+    Não exige token na versão atual.
+
+    ### Parâmetros de Path:
+    Não possui.
+
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "email": "string (obrigatório) - E-mail",
-        "senha": "string (obrigatório) - Senha de acesso"
-    }
-    ```
+    * `email`: `str` (obrigatório).
+    * `senha`: `str` (obrigatório).
 
     ### Respostas (JSON):
-    * **201 Created:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Policial Encontrado",
-          "user": {
-              "id_policial": 1,
-              "nome": "string",
-              "email": "string",
-              "cargo_patente": "string",
-              "matricula": "string",
-              "papel": "usuario"
-          }
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Dados não encontrados"
-      }
-      ```
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-      ```json
-      {
-          "msg": "Policial não Encontrado"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: o serialize atual inclui o hash da senha; remova-o do retorno.
-
-    Observação adicional: A rota não gera token JWT. O código atual imprime a senha no terminal; remova essa impressão.
+    * **201 Created:** `LoginResposta`.
+      - Policial Encontrado
+    * **400 Bad Request:** `Mensagem`.
+      - Dados não encontrados
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Policial não Encontrado
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     dados = request.get_json(silent=True)
     if not dados:
@@ -1525,55 +1330,34 @@ def login():
 )
 def post_policial():
     """
-    **API para Cadastro de Policial**
+    **API — Post policial**
 
     ### Endpoint:
     POST /post_policial
 
+    ### Finalidade:
+    Cadastra policial com matrícula gerada e senha protegida por hash. O papel depende do padrão do model; não é recebido pelo corpo. Rota pública na implementação atual.
+
+    ### Autenticação:
+    Não exige token na versão atual.
+
+    ### Parâmetros de Path:
+    Não possui.
+
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "nome": "string (obrigatório) - Nome do policial",
-        "email": "string (obrigatório) - E-mail",
-        "senha": "string (obrigatório) - Senha de acesso",
-        "cargo_patente": "inteiro (obrigatório) - ID do cargo"
-    }
-    ```
+    * `nome`: `str` (obrigatório).
+    * `email`: `str` (obrigatório).
+    * `senha`: `str` (obrigatório).
+    * `cargo_patente`: `int` (obrigatório).
 
     ### Respostas (JSON):
-    * **201 Created:** Registro criado com sucesso.
-      ```json
-      {
-          "msg": "Policial criado com sucesso",
-          "id": 1
-      }
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Dados não encontrados"
-      }
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Este policial já existe"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: matrícula é gerada automaticamente; papel assume usuario por padrão.
+    * **201 Created:** `CadastroResposta`.
+    * **400 Bad Request:** `Mensagem`.
+      - Dados não encontrados
+      - Credenciais invalidas
+      - Este policial já existe
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     dados = request.get_json()
     if not dados:
@@ -1620,61 +1404,46 @@ def post_policial():
     resp=Response(
         HTTP_201=CadastroResposta,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Viaturas"]
 )
 def post_viatura():
     """
-    **API para Cadastro de Viatura**
+    **API — Post viatura**
 
     ### Endpoint:
     POST /post_viatura
 
+    ### Finalidade:
+    Cadastra viatura com prefixo gerado e rejeita placa já cadastrada.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "placa": "string (obrigatório) - Placa",
-        "ano": "string (obrigatório) - Ano de fabricação",
-        "km_atual": "float (obrigatório) - Quilometragem atual; zero é rejeitado pela condição atual",
-        "modelo": "inteiro (obrigatório) - ID do modelo do carro"
-    }
-    ```
+    * `placa`: `str` (obrigatório).
+    * `ano`: `str` (obrigatório).
+    * `km_atual`: `float` (obrigatório).
+    * `modelo`: `int` (obrigatório).
 
     ### Respostas (JSON):
-    * **201 Created:** Registro criado com sucesso.
-      ```json
-      {
-          "msg": "Viatura criada com sucesso",
-          "id": 1
-      }
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Dados não encontrados"
-      }
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Esta viatura já existe"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: prefixo e status_atual são definidos automaticamente.
+    * **201 Created:** `CadastroResposta`.
+    * **400 Bad Request:** `Mensagem`.
+      - Dados não encontrados
+      - Credenciais invalidas
+      - Esta viatura já existe
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     dados = request.get_json()
     if not dados:
@@ -1719,65 +1488,92 @@ def post_viatura():
     resp=Response(
         HTTP_201=CadastroRespostaID,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
+        HTTP_409=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Itens de Manutenção"]
 )
 def post_item():
     """
-    **API para Cadastro de Item de Manutenção**
+    **API — Post item**
 
     ### Endpoint:
     POST /post_item
 
+    ### Finalidade:
+    Cadastra item com categoria existente, valor positivo e finito, e verifica duplicidade de nome na categoria.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "nome_item": "string (obrigatório) - Nome do item",
-        "descricao": "string (obrigatório) - Descrição do item",
-        "categoria_id": "inteiro (obrigatório) - ID da categoria",
-        "valor_unitario": "float (obrigatório) - Valor unitário"
-    }
-    ```
+    * `nome_item`: `str` (obrigatório).
+    * `descricao`: `str` (obrigatório).
+    * `categoria_id`: `int` (obrigatório).
+    * `valor_unitario`: `float` (obrigatório).
 
     ### Respostas (JSON):
-    * **201 Created:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Item de manutenção criado com sucesso",
-          "ID": 1
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Dados não encontrados"
-      }
-      ```
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **201 Created:** `CadastroRespostaID`.
+    * **400 Bad Request:** `Mensagem`.
+      - Dados não encontrados
+      - Credenciais invalidas
+      - Valor unitário inválido
+      - Categoria não encontrada
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **409 Conflict:** `Mensagem`.
+      - Item já cadastrado nesta categoria
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     dados = request.get_json()
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
-    nome_item = dados.get('nome_item')
-    descricao = dados.get('descricao')
+    nome_item = dados.get('nome_item', '').strip()
+    descricao = dados.get('descricao', '').strip()
     categoria_id = dados.get('categoria_id')
     valor_unitario = dados.get('valor_unitario')
 
-    if not nome_item or not descricao or not categoria_id or not valor_unitario:
+    if not nome_item or not descricao or not categoria_id or valor_unitario is None:
         return jsonify({'msg': "Credenciais invalidas"}), 400
 
     try:
+        # Verifica o valor unitário
+        valor_unitario = float(valor_unitario)
+
+        if not isfinite(valor_unitario) or valor_unitario <= 0:
+            return jsonify({'msg': "Valor unitário inválido"}), 400
+
+        # Verifica se a categoria existe
+        result_c = db_session.execute(
+            select(Categoria).where(
+                Categoria.id_categoria == categoria_id
+            )
+        ).scalar_one_or_none()
+
+        if not result_c:
+            return jsonify({'msg': 'Categoria não encontrada'}), 400
+
+        # Verifica se o item já está cadastrado
+        result_i = db_session.execute(
+            select(Itens_Manutencao)
+            .where(Itens_Manutencao.nome_item == nome_item, Itens_Manutencao.categoria_id == categoria_id)
+        ).scalars().first()
+
+        if result_i:
+            return jsonify({'msg': 'Item já cadastrado nesta categoria'}), 409
+
+        # Verifica se o valor unitário é válido
+        if not isfinite(valor_unitario) or valor_unitario <= 0:
+            return jsonify({'msg': 'Valor unitário inválido'}), 400
+
         new_p = Itens_Manutencao(nome_item=nome_item, descricao=descricao, categoria_id=int(categoria_id),
                                  valor_unitario=valor_unitario)
         db_session.add(new_p)
@@ -1788,6 +1584,7 @@ def post_item():
         }
 
         return jsonify(info), 201
+
     except Exception as e:
         db_session.rollback()
         print(f'Error: {e}')
@@ -1799,13 +1596,57 @@ def post_item():
 @spec.validate(
     body=Request(ChecklistEntrada),
     resp=Response(
-        HTTP_201=CadastroRespostaID,
+        HTTP_201=ChecklistCadastroResposta,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Checklists"]
 )
 def post_checklist():
+    """
+    **API — Post checklist**
+
+    ### Endpoint:
+    POST /post_checklist
+
+    ### Finalidade:
+    Registra inspeção usando o policial autenticado. Bloqueia policial e viatura, verifica quilometragem e ocupação. Define abertura ou fechamento pelo último registro da viatura; abertura com falhas torna-se impedida. Cadastra falhas e atualiza quilometragem e disponibilidade. O policial_id do corpo, exigido pelo schema anterior, não determina a identidade efetiva.
+
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    * `viatura_id`: `int` (obrigatório).
+    * `policial_id`: `int` (obrigatório).
+    * `nivel_oleo`: `Literal['alto', 'medio', 'baixo']` (obrigatório).
+    * `status_pneu`: `Literal['ok', 'intermediario', 'ruim']` (obrigatório).
+    * `giroflex`: `Literal['ok', 'falta']` (obrigatório).
+    * `sirene`: `Literal['ok', 'falta']` (obrigatório).
+    * `radio`: `Literal['ok', 'falta']` (obrigatório).
+    * `kit_emergencia`: `Literal['ok', 'falta']` (obrigatório).
+    * `km_abertura`: `float` (obrigatório).
+    * `relatorio_problema`: `Optional[str]` (opcional).
+
+    ### Respostas (JSON):
+    * **201 Created:** `ChecklistCadastroResposta`.
+    * **400 Bad Request:** `Mensagem`.
+      - Dados não encontrados
+      - Policial não encontrado
+      - Viatura não encontrada
+      - Quilometragem inválida
+      - Viatura em utilização
+      - Quilometragem inferior à da abertura
+      - Viatura indisponível
+      - O policial possui uma checklist em aberto
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
@@ -1889,13 +1730,18 @@ def post_checklist():
 
         cadastrar_falhas(new_p, result_v)
 
+        # Impede a abertura do turno quando a inspeção aponta falhas
+        if status_check == 'abertura' and result_v.status_atual != 'disponivel':
+            new_p.status_check = 'impedida'
+
         result_v.km_atual = km_abertura
 
         db_session.commit()
 
         info = {
             "msg": "Checklist criado com sucesso",
-            "ID": new_p.id_checklist
+            "ID": new_p.id_checklist,
+            "status_check": new_p.status_check
         }
 
         return jsonify(info), 201
@@ -1921,6 +1767,41 @@ def post_checklist():
     tags=["Ordens de Serviço"]
 )
 def post_ordem_servico():
+    """
+    **API — Post ordem servico**
+
+    ### Endpoint:
+    POST /post_ordem_servico
+
+    ### Finalidade:
+    Solicita uma ordem por falha pendente da viatura, registrada até a checklist selecionada, sem ordem ativa. Permite proprietário da checklist ou administrador. Retorna mensagem com a quantidade criada.
+
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    * `viatura_id`: `int` (obrigatório).
+    * `checklist_id`: `int` (obrigatório).
+
+    ### Respostas (JSON):
+    * **201 Created:** `Mensagem`.
+    * **400 Bad Request:** `Mensagem`.
+      - Dados não encontrados
+      - Credenciais invalidas
+      - Viatura não encontrada
+      - Checklist inválida para a viatura
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado
+    * **409 Conflict:** `Mensagem`.
+      - Nenhuma falha disponível para solicitação
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
@@ -2095,49 +1976,42 @@ def post_ordem_servico():
     resp=Response(
         HTTP_201=CadastroRespostaID,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Cargos"]
 )
 def post_cargo():
     """
-    **API para Cadastro de Cargo**
+    **API — Post cargo**
 
     ### Endpoint:
     POST /post_cargo
 
+    ### Finalidade:
+    Cadastra cargo oficial com nome e categoria.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "nome_cargo": "string (obrigatório) - Nome do cargo",
-        "categoria": "string (obrigatório) - Categoria do cargo"
-    }
-    ```
+    * `nome_cargo`: `str` (obrigatório).
+    * `categoria`: `str` (obrigatório).
 
     ### Respostas (JSON):
-    * **201 Created:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Ordem de itens criado com sucesso",
-          "ID": 1
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: o model exige permicao, mas a rota não recebe esse campo.
-
-    Observação adicional: O model exige permicao, mas a rota não recebe nem grava esse campo; o cadastro pode falhar com HTTP 500.
+    * **201 Created:** `CadastroRespostaID`.
+    * **400 Bad Request:** `Mensagem`.
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     dados = request.get_json()
     if not dados:
@@ -2173,45 +2047,42 @@ def post_cargo():
     resp=Response(
         HTTP_201=CadastroRespostaID,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Carros"]
 )
 def post_modelo():
     """
-    **API para Cadastro de Modelo de Carro**
+    **API — Post modelo**
 
     ### Endpoint:
     POST /post_modelo
 
+    ### Finalidade:
+    Cadastra modelo e marca de carro.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "modelo": "string (obrigatório) - Nome do modelo",
-        "marca": "string (obrigatório) - Marca do carro"
-    }
-    ```
+    * `modelo`: `str` (obrigatório).
+    * `marca`: `str` (obrigatório).
 
     ### Respostas (JSON):
-    * **201 Created:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Ordem de itens criado com sucesso",
-          "ID": 1
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **201 Created:** `CadastroRespostaID`.
+    * **400 Bad Request:** `Mensagem`.
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     dados = request.get_json()
     if not dados:
@@ -2247,44 +2118,41 @@ def post_modelo():
     resp=Response(
         HTTP_201=CadastroRespostaID,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Categorias"]
 )
 def post_categoria():
     """
-    **API para Cadastro de Categoria**
+    **API — Post categoria**
 
     ### Endpoint:
     POST /post_categoria
 
+    ### Finalidade:
+    Cadastra categoria de manutenção usando nome_categ.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "nome_categ": "string (obrigatório) - Nome da categoria"
-    }
-    ```
+    * `nome_categ`: `str` (obrigatório).
 
     ### Respostas (JSON):
-    * **201 Created:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Ordem de itens criado com sucesso",
-          "ID": 1
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **201 Created:** `CadastroRespostaID`.
+    * **400 Bad Request:** `Mensagem`.
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     dados = request.get_json()
     if not dados:
@@ -2318,6 +2186,7 @@ def post_categoria():
     resp=Response(
         HTTP_201=Mensagem,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
         HTTP_403=Mensagem,
         HTTP_409=Mensagem,
         HTTP_500=Mensagem,
@@ -2325,6 +2194,41 @@ def post_categoria():
     tags=["Falhas"]
 )
 def post_falha():
+    """
+    **API — Post falha**
+
+    ### Endpoint:
+    POST /post_falha
+
+    ### Finalidade:
+    Reprocessa a última checklist da viatura para cadastrar novas falhas. Exige proprietário ou administrador. Rejeita inspeção anterior a reparo já concluído e ausência de novas falhas.
+
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    Não possui.
+
+    ### Parâmetros de Entrada (JSON):
+    * `checklist_id`: `int` (obrigatório).
+
+    ### Respostas (JSON):
+    * **201 Created:** `Mensagem`.
+    * **400 Bad Request:** `Mensagem`.
+      - Dados não encontrados
+      - Checklist não encontrada
+      - Viatura não encontrada
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado
+    * **409 Conflict:** `Mensagem`.
+      - Utilize a última checklist da viatura
+      - Já houve reparo após esta inspeção
+      - Nenhuma nova falha para cadastrar
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
@@ -2392,54 +2296,45 @@ def post_falha():
     resp=Response(
         HTTP_200=Mensagem,
         HTTP_400=Mensagem,
-        HTTP_500=Mensagem
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
+        HTTP_500=Mensagem,
     ),
     tags=["Policiais"]
 )
 def put_policial(var_id):
     """
-    **API para Atualização de Dados do Policial**
+    **API — Put policial**
 
     ### Endpoint:
     PUT /put_policial/{var_id}
 
+    ### Finalidade:
+    Atualiza nome, e-mail e cargo do policial.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
     ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - ID do policial.
+    * `var_id`: inteiro — identificador utilizado pela rota.
 
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "nome": "string (obrigatório) - Nome atualizado",
-        "email": "string (obrigatório) - E-mail atualizado",
-        "cargo_patente": "inteiro (obrigatório) - ID do cargo"
-    }
-    ```
+    * `nome`: `str` (obrigatório).
+    * `email`: `str` (obrigatório).
+    * `cargo_patente`: `int` (obrigatório).
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Policial atualizado com sucesso!"
-      }
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Policial não encontrado"
-      }
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **200 OK:** `Mensagem`.
+      - Policial atualizado com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Policial não encontrado
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     editar = select(Policial).where(Policial.id_policial == int(var_id))
     result = db_session.execute(editar).scalar_one_or_none()
@@ -2477,54 +2372,46 @@ def put_policial(var_id):
     resp=Response(
         HTTP_200=Mensagem,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Viaturas"]
 )
 def put_viatura(var_id):
     """
-    **API para Atualização de Viatura**
+    **API — Put viatura**
 
     ### Endpoint:
     PUT /put_viatura/{var_id}
 
+    ### Finalidade:
+    Atualiza placa, ano, quilometragem e modelo da viatura. A versão recebida ainda não impede alteração durante turno aberto.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
     ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+    * `var_id`: inteiro — identificador utilizado pela rota.
 
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "placa": "string (obrigatório) - Placa",
-        "ano": "string (obrigatório) - Ano de fabricação",
-        "km_atual": "float (obrigatório) - Quilometragem atual",
-        "modelo": "inteiro (obrigatório) - ID do modelo"
-    }
-    ```
+    * `placa`: `str` (obrigatório).
+    * `ano`: `str` (obrigatório).
+    * `km_atual`: `float` (obrigatório).
+    * `modelo`: `int` (obrigatório).
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Viatura atualizado com sucesso!"
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Viatura não encontrado"
-      }
-      ```
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **200 OK:** `Mensagem`.
+      - Viatura atualizado com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Viatura não encontrado
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     editar = select(Viatura).where(Viatura.id_viatura == int(var_id))
     result = db_session.execute(editar).scalar_one_or_none()
@@ -2564,58 +2451,46 @@ def put_viatura(var_id):
     resp=Response(
         HTTP_200=Mensagem,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Itens de Manutenção"]
 )
 def put_item(var_id):
     """
-    **API para Atualização de Item de Manutenção**
+    **API — Put item**
 
     ### Endpoint:
     PUT /put_item/{var_id}
 
+    ### Finalidade:
+    Atualiza nome, descrição, categoria e valor unitário. O JSON usa categoria_falha, que é gravada em categoria_id.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
     ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+    * `var_id`: inteiro — identificador utilizado pela rota.
 
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "nome_item": "string (obrigatório) - Nome do item",
-        "descricao": "string (obrigatório) - Descrição do item",
-        "categoria_falha": "inteiro (obrigatório) - ID pretendido da categoria",
-        "valor_unitario": "float (obrigatório) - Valor unitário"
-    }
-    ```
+    * `nome_item`: `str` (obrigatório).
+    * `descricao`: `str` (obrigatório).
+    * `categoria_falha`: `int` (obrigatório).
+    * `valor_unitario`: `float` (obrigatório).
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Item de manutenção atualizado com sucesso!"
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Itens de manutenção não encontrados"
-      }
-      ```
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: categoria_falha não corresponde ao atributo categoria_id do model.
-
-    Observação adicional: A rota recebe categoria_falha, mas esse atributo não é mapeado no model; a categoria_id não é atualizada.
+    * **200 OK:** `Mensagem`.
+      - Item de manutenção atualizado com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Itens de manutenção não encontrados
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     editar = select(Itens_Manutencao).where(Itens_Manutencao.id_item == int(var_id))
     result = db_session.execute(editar).scalar_one_or_none()
@@ -2655,6 +2530,7 @@ def put_item(var_id):
     resp=Response(
         HTTP_200=Mensagem,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
         HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
@@ -2662,50 +2538,46 @@ def put_item(var_id):
 )
 def put_checklist_turno(var_id):
     """
-    **API para Atualização de Checklist**
+    **API — Put checklist turno**
 
     ### Endpoint:
     PUT /put_checklist_turno/{var_id}
 
+    ### Finalidade:
+    Rota legada de edição de inspeção. Exige administrador e proprietário do registro; tenta verificar ordens associadas por um atributo antigo Ordem_Servico.checklist_id. Incompatível com o relacionamento atual via Falha_Viatura; não utilizar até revisão.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
     ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+    * `var_id`: inteiro — identificador utilizado pela rota.
 
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "viatura_id": "inteiro (obrigatório) - ID da viatura",
-        "policial_id": "inteiro (obrigatório) - ID do policial",
-        "nivel_oleo": "string (obrigatório) - alto, medio ou baixo",
-        "status_pneu": "string (obrigatório) - ok, intermediario ou ruim",
-        "km_abertura": "float (obrigatório) - Quilometragem",
-        "relatorio_problema": "string (obrigatório) - Relatório de problemas"
-    }
-    ```
+    * `viatura_id`: `int` (obrigatório).
+    * `policial_id`: `int` (obrigatório).
+    * `nivel_oleo`: `Literal['alto', 'medio', 'baixo']` (obrigatório).
+    * `status_pneu`: `Literal['ok', 'intermediario', 'ruim']` (obrigatório).
+    * `giroflex`: `Literal['ok', 'falta']` (obrigatório).
+    * `sirene`: `Literal['ok', 'falta']` (obrigatório).
+    * `radio`: `Literal['ok', 'falta']` (obrigatório).
+    * `kit_emergencia`: `Literal['ok', 'falta']` (obrigatório).
+    * `km_abertura`: `float` (obrigatório).
+    * `relatorio_problema`: `str` (obrigatório).
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Checklist atualizado com sucesso!"
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Checklist não encontrados"
-      }
-      ```
-      ```json
-      {
-          "msg": "Credenciais invalidas"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **200 OK:** `Mensagem`.
+      - Checklist atualizado com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Checklist não encontrados
+      - Não é possível editar uma checklist que possui ordens de serviço
+      - Credenciais invalidas
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     editar = select(Checklist_Turno).where(Checklist_Turno.id_checklist == int(var_id))
     result = db_session.execute(editar).scalar_one_or_none()
@@ -2776,6 +2648,48 @@ def put_checklist_turno(var_id):
     tags=["Ordens de Serviço"]
 )
 def put_ordem_servico(var_id):
+    """
+    **API — Put ordem servico**
+
+    ### Endpoint:
+    PUT /put_ordem_servico/{var_id}
+
+    ### Finalidade:
+    Altera a ordem de solicitada para aceita ou cancelada; de aceita para andamento; de andamento para concluida. Cancelamento exige motivo; andamento exige IDs de itens válidos e distintos e soma seus custos. Conclusão resolve a falha. A versão recebida ainda não recalcula a disponibilidade após a conclusão nem bloqueia o início durante turno aberto.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
+    * `status_os`: `Literal['aceita', 'andamento', 'concluida', 'cancelada']` (obrigatório).
+    * `itens`: `list[int]` (opcional).
+    * `motivo_cancelamento`: `Optional[str]` (opcional).
+
+    ### Respostas (JSON):
+    * **200 OK:** `Mensagem`.
+      - Ordem de serviço atualizada com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Dados não encontrados
+      - Ordem de serviço não encontrada
+      - Ordem ou viatura não encontrada
+      - Falha não encontrada
+      - A ordem não está solicitada
+      - Informe o motivo do cancelamento
+      - A ordem precisa ser aceita
+      - Selecione os itens de manutenção
+      - Itens inválidos ou duplicados
+      - Status inválido
+      - A ordem não está em andamento
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
+    """
     dados = request.get_json()
     if not dados:
         return jsonify({'msg': "Dados não encontrados"}), 400
@@ -2925,6 +2839,42 @@ def put_ordem_servico(var_id):
     tags=["Ordens de Itens"]
 )
 def put_ordem_itens(var_id):
+    """
+    **API — Put ordem itens**
+
+    ### Endpoint:
+    PUT /put_ordem_itens/{var_id}
+
+    ### Finalidade:
+    Rota legada que tenta concluir um item individualmente (status_item=concluido). Usa campos removidos do model atual; não utilizar. A conclusão atual é feita em put_ordem_servico.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
+    * `status_item`: string — concluido (contrato legado sem schema de entrada).
+
+    ### Respostas (JSON):
+    * **200 OK:** `Mensagem`.
+      - Ordem de itens atualizado com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Dados não encontrados
+      - Status inválido
+      - Ordem de itens não encontrados
+      - Ordem de serviço não encontrada
+      - Viatura não encontrada
+      - A ordem não está em andamento
+      - Este item já foi concluído
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
+    """
     dados = request.get_json()
 
     if not dados:
@@ -3111,42 +3061,42 @@ def put_ordem_itens(var_id):
     resp=Response(
         HTTP_200=Mensagem,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Policiais"]
 )
 def delete_policial(var_id):
     """
-    **API para Remoção de Policial**
+    **API — Delete policial**
 
     ### Endpoint:
     DELETE /delete_policial/{var_id}
 
-    ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - ID do policial.
+    ### Finalidade:
+    Remove o policial pelo ID, sujeito às restrições do banco.
 
-    ### Parâmetros de Entrada:
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
     Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Policial deletado com sucesso!"
-      }
-      ```
-    * **400 Bad Request:** Condição de erro prevista no código.
-      ```json
-      {
-          "msg": "Policial não encontrado"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional capturada.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **200 OK:** `Mensagem`.
+      - Policial deletado com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Policial não encontrado
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     sql_p = select(Policial).where(Policial.id_policial == int(var_id))
     result = db_session.execute(sql_p).scalar_one_or_none()
@@ -3171,42 +3121,42 @@ def delete_policial(var_id):
     resp=Response(
         HTTP_200=Mensagem,
         HTTP_400=Mensagem,
-        HTTP_500=Mensagem
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
+        HTTP_500=Mensagem,
     ),
     tags=["Viaturas"]
 )
 def delete_viatura(var_id):
     """
-    **API para Remoção de Viatura**
+    **API — Delete viatura**
 
     ### Endpoint:
     DELETE /delete_viatura/{var_id}
 
-    ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+    ### Finalidade:
+    Remove a viatura pelo ID, sujeito às restrições do banco.
 
-    ### Parâmetros de Entrada:
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
     Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Viatura deletada com sucesso!"
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Viatura não encontrada"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **200 OK:** `Mensagem`.
+      - Viatura deletada com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Viatura não encontrada
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     delete = select(Viatura).where(Viatura.id_viatura == int(var_id))
     result = db_session.execute(delete).scalar_one_or_none()
@@ -3231,42 +3181,42 @@ def delete_viatura(var_id):
     resp=Response(
         HTTP_200=Mensagem,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Itens de Manutenção"]
 )
 def delete_item(var_id):
     """
-    **API para Remoção de Item de Manutenção**
+    **API — Delete item**
 
     ### Endpoint:
     DELETE /delete_item/{var_id}
 
-    ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+    ### Finalidade:
+    Remove o item de manutenção pelo ID, sujeito às restrições do banco.
 
-    ### Parâmetros de Entrada:
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
     Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Itens_Manutencao deletado com sucesso!"
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Itens_Manutencao não encontrado"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **200 OK:** `Mensagem`.
+      - Itens_Manutencao deletado com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Itens_Manutencao não encontrado
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     delete = select(Itens_Manutencao).where(Itens_Manutencao.id_item == int(var_id))
     result = db_session.execute(delete).scalar_one_or_none()
@@ -3291,42 +3241,42 @@ def delete_item(var_id):
     resp=Response(
         HTTP_200=Mensagem,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Checklists"]
 )
 def delete_checklist(var_id):
     """
-    **API para Remoção de Checklist**
+    **API — Delete checklist**
 
     ### Endpoint:
     DELETE /delete_checklist/{var_id}
 
-    ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+    ### Finalidade:
+    Remove a checklist pelo ID. Não verifica turno aberto; pode comprometer o histórico e a disponibilidade. Revisão recomendada.
 
-    ### Parâmetros de Entrada:
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
     Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Checklist deletado com sucesso!"
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Checklist não encontrado"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **200 OK:** `Mensagem`.
+      - Checklist deletado com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Checklist não encontrado
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     delete = select(Checklist_Turno).where(Checklist_Turno.id_checklist == int(var_id))
     result = db_session.execute(delete).scalar_one_or_none()
@@ -3351,42 +3301,42 @@ def delete_checklist(var_id):
     resp=Response(
         HTTP_200=Mensagem,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Ordens de Serviço"]
 )
 def delete_ordem_servico(var_id):
     """
-    **API para Remoção de Ordem de Serviço**
+    **API — Delete ordem servico**
 
     ### Endpoint:
     DELETE /delete_ordem_servico/{var_id}
 
-    ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+    ### Finalidade:
+    Remove a ordem pelo ID. Não recalcula falha ou viatura; revisão recomendada.
 
-    ### Parâmetros de Entrada:
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
     Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Ordem de serviço deletada com sucesso!"
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Ordem de serviço não encontrada"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **200 OK:** `Mensagem`.
+      - Ordem de serviço deletada com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Ordem de serviço não encontrada
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     delete = select(Ordem_Servico).where(Ordem_Servico.id_ordem == int(var_id))
     result = db_session.execute(delete).scalar_one_or_none()
@@ -3411,42 +3361,42 @@ def delete_ordem_servico(var_id):
     resp=Response(
         HTTP_200=Mensagem,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Ordens de Itens"]
 )
 def delete_ordem_itens(var_id):
     """
-    **API para Remoção de Ordem de Itens**
+    **API — Delete ordem itens**
 
     ### Endpoint:
     DELETE /delete_ordem_itens/{var_id}
 
-    ### Parâmetros de Path:
-    * `var_id`: inteiro (obrigatório) - Identificador do registro.
+    ### Finalidade:
+    Rota legada que tenta excluir vínculo pelo atributo id_lista, enquanto o model anterior consolidado utiliza id_os_item. Não utilizar até revisão.
 
-    ### Parâmetros de Entrada:
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    * `var_id`: inteiro — identificador utilizado pela rota.
+
+    ### Parâmetros de Entrada (JSON):
     Não possui corpo JSON.
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      {
-          "msg": "Ordens de itens deletado com sucesso!"
-      }
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Ordens de itens não encontrado"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
+    * **200 OK:** `Mensagem`.
+      - Ordens de itens deletado com sucesso!
+    * **400 Bad Request:** `Mensagem`.
+      - Ordens de itens não encontrado
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     delete = select(Ordem_Itens).where(Ordem_Itens.id_lista == int(var_id))
     result = db_session.execute(delete).scalar_one_or_none()
@@ -3472,56 +3422,41 @@ def delete_ordem_itens(var_id):
     resp=Response(
         HTTP_200=ListaPoliciais,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Policiais"]
 )
 def pesquisar_policial():
     """
-    **API para Pesquisa de Policiais**
+    **API — Pesquisar policial**
 
     ### Endpoint:
     POST /pesquisar_policial
 
+    ### Finalidade:
+    Pesquisa policiais por trecho do nome; pode retornar lista vazia.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "nome": "string (obrigatório) - Nome para pesquisa"
-    }
-    ```
+    * `nome`: `str` (obrigatório).
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      [
-          {
-              "id_policial": 1,
-              "nome": "string",
-              "email": "string",
-              "cargo_patente": "string",
-              "matricula": "string",
-              "papel": "usuario"
-          }
-      ]
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Nenhum policial encontrado"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    Observação: o serialize atual inclui o hash da senha; remova-o do retorno.
-
-    A consulta pode retornar uma lista vazia com HTTP 200.
-
-    Observação adicional: Se não houver correspondências, retorna [] com HTTP 200.
+    * **200 OK:** `ListaPoliciais`.
+    * **400 Bad Request:** `Mensagem`.
+      - Nenhum policial encontrado
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     dados = request.get_json()
     nome = dados.get('nome')
@@ -3547,60 +3482,39 @@ def pesquisar_policial():
     resp=Response(
         HTTP_200=ListaViaturas,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Viaturas"]
 )
 def pesquisar_viatura():
     """
-    **API para Pesquisa de Viaturas**
+    **API — Pesquisar viatura**
 
     ### Endpoint:
     POST /pesquisar_viatura
 
+    ### Finalidade:
+    Pesquisa viaturas por trecho do prefixo, normalizando o início VTR-; pode retornar lista vazia.
+
+    ### Autenticação:
+    JWT obrigatório.
+
+    ### Parâmetros de Path:
+    Não possui.
+
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "prefixo": "string (obrigatório) - Prefixo para pesquisa"
-    }
-    ```
+    * `prefixo`: `str` (obrigatório).
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      [
-          {
-              "id_viatura": 1,
-              "placa": "string",
-              "ano": "string",
-              "km_atual": 100.0,
-              "prefixo": "string",
-              "modelo": "string",
-              "status_atual": "disponivel"
-          }
-      ]
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Prefixo não encontrado"
-      }
-      ```
-      ```json
-      {
-          "msg": "Nenhuma viatura encontrada"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    A consulta pode retornar uma lista vazia com HTTP 200.
-
-    Observação adicional: Se não houver registros, a consulta pode retornar [] com HTTP 200.
+    * **200 OK:** `ListaViaturas`.
+    * **400 Bad Request:** `Mensagem`.
+      - Prefixo não encontrado
+      - Nenhuma viatura encontrada
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     dados = request.get_json()
     prefixo = dados.get('prefixo')
@@ -3639,53 +3553,41 @@ def pesquisar_viatura():
     resp=Response(
         HTTP_200=ListaItens,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Itens de Manutenção"]
 )
 def pesquisar_itens():
     """
-    **API para Pesquisa de Itens de Manutenção**
+    **API — Pesquisar itens**
 
     ### Endpoint:
     POST /pesquisar_itens
 
+    ### Finalidade:
+    Pesquisa itens de manutenção por trecho do nome; pode retornar lista vazia.
+
+    ### Autenticação:
+    JWT obrigatório e papel admin.
+
+    ### Parâmetros de Path:
+    Não possui.
+
     ### Parâmetros de Entrada (JSON):
-    ```json
-    {
-        "nome_item": "string (obrigatório) - Nome do item"
-    }
-    ```
+    * `nome_item`: `str` (obrigatório).
 
     ### Respostas (JSON):
-    * **200 OK:** Operação realizada com sucesso.
-      ```json
-      [
-          {
-              "id_item": 1,
-              "nome_item": "string",
-              "descricao": "string",
-              "categoria": "string",
-              "valor_unitario": 10.0
-          }
-      ]
-      ```
-    * **400 Bad Request:** Requisição inválida ou registro não encontrado.
-      ```json
-      {
-          "msg": "Nenhum item encontrado"
-      }
-      ```
-    * **500 Internal Server Error:** Falha operacional.
-      ```json
-      {
-          "msg": "[Descricao do Erro]"
-      }
-      ```
-
-    A consulta pode retornar uma lista vazia com HTTP 200.
-
-    Observação adicional: Se não houver correspondências, retorna [] com HTTP 200.
+    * **200 OK:** `ListaItens`.
+    * **400 Bad Request:** `Mensagem`.
+      - Nenhum item encontrado
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
     """
     dados = request.get_json()
     item_nome = dados.get('nome_item')
@@ -3718,39 +3620,42 @@ def pesquisar_itens():
     resp=Response(
         HTTP_200=ListaChecklists,
         HTTP_400=Mensagem,
+        HTTP_401=Mensagem,
+        HTTP_403=Mensagem,
         HTTP_500=Mensagem,
     ),
     tags=["Checklists"]
 )
 def pesquisar_check():
     """
-**API para Pesquisa de Checklists**
+    **API — Pesquisar check**
 
-### Endpoint:
-POST /pesquisar_check
+    ### Endpoint:
+    POST /pesquisar_check
 
-### Parâmetros de Entrada (JSON):
-{
-    "prefixo": "VTR-12345"
-}
+    ### Finalidade:
+    Pesquisa checklists pelo prefixo da viatura; pode retornar lista vazia.
 
-### Respostas (JSON):
+    ### Autenticação:
+    JWT obrigatório e papel admin.
 
-* 200 OK:
-  Lista de checklists relacionadas ao prefixo informado.
+    ### Parâmetros de Path:
+    Não possui.
 
-* 400 Bad Request:
-  Prefixo não informado.
+    ### Parâmetros de Entrada (JSON):
+    * `prefixo`: `str` (obrigatório).
 
-* 401 Unauthorized:
-  Token ausente, inválido ou expirado.
-
-* 500 Internal Server Error:
-  Erro interno do servidor.
-
-Caso nenhuma checklist corresponda ao prefixo,
-retorna uma lista vazia com HTTP 200.
-"""
+    ### Respostas (JSON):
+    * **200 OK:** `ListaChecklists`.
+    * **400 Bad Request:** `Mensagem`.
+      - Nenhuma checklist encontrada
+    * **401 Unauthorized:** `Mensagem`.
+      - Token não informado, inválido ou expirado.
+    * **403 Forbidden:** `Mensagem`.
+      - Acesso negado.
+    * **500 Internal Server Error:** `Mensagem`.
+      - Erro interno do servidor
+    """
     dados = request.get_json()
     check_l = dados.get('prefixo')
 
@@ -3788,3 +3693,4 @@ spec.register(app)
 
 if __name__ == '__main__':
     app.run(debug=True, port=enumerar_rota(1), host='0.0.0.0')
+

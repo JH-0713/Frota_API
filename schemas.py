@@ -2,10 +2,7 @@ from pydantic import BaseModel, Field, RootModel
 from typing import Literal, Optional
 
 
-
-
-
-
+# Respostas gerais
 
 class Mensagem(BaseModel):
     msg: str
@@ -25,10 +22,7 @@ class ParametroID(BaseModel):
     var_id: int
 
 
-
-
-
-
+# Cargos
 
 class CargoEntrada(BaseModel):
     nome_cargo: str = Field(max_length=255)
@@ -45,10 +39,7 @@ class ListaCargos(RootModel[list[CargoResposta]]):
     pass
 
 
-
-
-
-
+# Policiais
 
 class PolicialEntrada(BaseModel):
     nome: str = Field(max_length=255)
@@ -76,10 +67,11 @@ class ListaPoliciais(RootModel[list[PolicialResposta]]):
     pass
 
 
+class PesquisaPolicial(BaseModel):
+    nome: str
 
 
-
-
+# Login
 
 class LoginEntrada(BaseModel):
     email: str
@@ -92,9 +84,7 @@ class LoginResposta(BaseModel):
     access_token: str
 
 
-
-
-
+# Modelos de carros
 
 class CarroEntrada(BaseModel):
     modelo: str = Field(max_length=255)
@@ -111,9 +101,7 @@ class ListaCarros(RootModel[list[CarroResposta]]):
     pass
 
 
-
-
-
+# Viaturas
 
 class ViaturaEntrada(BaseModel):
     placa: str = Field(max_length=255)
@@ -140,8 +128,15 @@ class ListaViaturas(RootModel[list[ViaturaResposta]]):
     pass
 
 
+class ContagemViatura(RootModel[int]):
+    pass
 
 
+class PesquisaViatura(BaseModel):
+    prefixo: str
+
+
+# Categorias
 
 class CategoriaEntrada(BaseModel):
     nome_categ: str = Field(max_length=255)
@@ -156,9 +151,7 @@ class ListaCategorias(RootModel[list[CategoriaResposta]]):
     pass
 
 
-
-
-
+# Itens de manutenção
 
 class ItemEntrada(BaseModel):
     nome_item: str = Field(max_length=255)
@@ -186,9 +179,11 @@ class ListaItens(RootModel[list[ItemResposta]]):
     pass
 
 
+class PesquisaItem(BaseModel):
+    nome_item: str
 
 
-
+# Checklists
 
 class ChecklistEntrada(BaseModel):
     viatura_id: int
@@ -245,7 +240,11 @@ class ChecklistResposta(BaseModel):
     km_abertura: float
     relatorio_problema: str
 
-    status_check: Literal["abertura", "fechamento"]
+    status_check: Literal["abertura", "fechamento", "impedida"]
+
+
+class ChecklistCadastroResposta(CadastroRespostaID):
+    status_check: Literal["abertura", "fechamento", "impedida"]
 
 
 class ListaChecklists(RootModel[list[ChecklistResposta]]):
@@ -255,27 +254,12 @@ class ListaChecklists(RootModel[list[ChecklistResposta]]):
 class ContagemChecklist(RootModel[int]):
     pass
 
-class ContagemViatura(RootModel[int]):
-    pass
 
+# Falhas
 
-class FalhaResposta(BaseModel):
-    id_falha: int
+class FalhaViaturaEntrada(BaseModel):
+    checklist_id: int
 
-    viatura: ViaturaResposta
-    checklist: ChecklistResposta
-
-    problema: str
-
-    status_falha: Literal[
-        "pendente",
-        "manutencao",
-        "resolvida"
-    ]
-
-
-class ListaFalhasViatura(RootModel[list[FalhaResposta]]):
-    pass
 
 class FalhaViaturaResposta(BaseModel):
     id_falha: int
@@ -291,12 +275,38 @@ class FalhaViaturaResposta(BaseModel):
         "resolvida"
     ]
 
-class FalhaViaturaEntrada(BaseModel):
-    checklist_id: int
+
+class ListaFalhasViatura(RootModel[list[FalhaViaturaResposta]]):
+    pass
+
+
+class FalhaResposta(BaseModel):
+    motivo: str
+    quantidade: int
+    percentual: float
+
+
+class ListaFalhas(RootModel[list[FalhaResposta]]):
+    pass
+
+
+# Ordens de serviço
 
 class OrdemServicoEntrada(BaseModel):
     viatura_id: int
     checklist_id: int
+
+
+class OrdemServicoAtualizar(BaseModel):
+    status_os: Literal[
+        "aceita",
+        "andamento",
+        "concluida",
+        "cancelada"
+    ]
+
+    itens: list[int] = Field(default_factory=list)
+    motivo_cancelamento: Optional[str] = None
 
 
 class OrdemServicoResposta(BaseModel):
@@ -320,31 +330,12 @@ class OrdemServicoResposta(BaseModel):
 
     custo_total: float
 
-class OrdemServicoAtualizar(BaseModel):
-    status_os: Literal[
-        "aceita",
-        "andamento",
-        "concluida",
-        "cancelada"
-    ]
-
-    itens: list[int] = Field(default_factory=list)
-
-    motivo_cancelamento: Optional[str] = None
 
 class ListaOrdens(RootModel[list[OrdemServicoResposta]]):
     pass
 
 
-class FalhaResposta(BaseModel):
-    motivo: str
-    quantidade: int
-    percentual: float
-
-
-class ListaFalhas(RootModel[list[FalhaResposta]]):
-    pass
-
+# Ordens de itens
 
 class OrdemItensEntrada(BaseModel):
     os_id: int
@@ -358,21 +349,5 @@ class OrdemItensResposta(BaseModel):
     item: ItemResposta
 
 
-
 class ListaOrdemItens(RootModel[list[OrdemItensResposta]]):
     pass
-
-
-
-
-
-class PesquisaPolicial(BaseModel):
-    nome: str
-
-
-class PesquisaViatura(BaseModel):
-    prefixo: str
-
-
-class PesquisaItem(BaseModel):
-    nome_item: str
