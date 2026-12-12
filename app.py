@@ -3760,7 +3760,6 @@ def enumerar_rota(s=None):
     else:
         return 5006
 
-
 spec.register(app)
 
 if __name__ == '__main__':
