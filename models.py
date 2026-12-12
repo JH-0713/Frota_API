@@ -229,6 +229,7 @@ class Ordem_Servico(Base):
         return dados
 
 
+
 class Ordem_Itens(Base):
     __tablename__ = 'ordem_itens'
     id_os_item = Column(Integer, primary_key=True)

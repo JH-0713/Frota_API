@@ -203,6 +203,7 @@ class ChecklistEntrada(BaseModel):
     relatorio_problema: Optional[str] = "nenhum"
 
 
+
 class ChecklistAtualizar(BaseModel):
     viatura_id: int
     policial_id: int

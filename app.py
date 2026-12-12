@@ -159,6 +159,78 @@ def cadastrar_falhas(checklist, viatura):
     return quantidade
 
 
+# Cadastra o administrador inicial quando ainda não existe um
+def inicializar_admin():
+    try:
+        # Verifica se já existe um administrador
+        result_p = db_session.execute(select(Policial).where(Policial.papel == 'admin')).scalars().first()
+
+        if result_p:
+            return
+
+        nome = os.getenv('ADMIN_NOME', '').strip()
+        email = os.getenv('ADMIN_EMAIL', '').strip()
+        senha = os.getenv('ADMIN_SENHA', '')
+
+        # Verifica as credenciais iniciais
+        if not nome or not email or not senha or len(senha) < 12:
+            raise RuntimeError(
+                "Configure as credenciais do administrador no .env."
+            )
+
+        # Verifica se o e-mail já está cadastrado
+        result_p = db_session.execute(
+            select(Policial).where(Policial.email == email)
+        ).scalars().first()
+
+        if result_p:
+            raise RuntimeError(
+                "O e-mail do administrador inicial já está cadastrado."
+            )
+
+        # Verifica se existe um cargo administrativo
+        result_c = db_session.execute(
+            select(Cargo_Oficial).where(
+                Cargo_Oficial.nome_cargo == 'Administrador do sistema',
+                Cargo_Oficial.categoria == 'Administrativo'
+            )
+        ).scalars().first()
+
+        # Cadastra o cargo caso não exista
+        if not result_c:
+
+            result_c = Cargo_Oficial(
+                nome_cargo='Administrador do sistema',
+                categoria='Administrativo'
+            )
+
+            db_session.add(result_c)
+            db_session.flush()
+
+        # Cadastra o policial administrador
+        new_p = Policial(
+            nome=nome,
+            email=email,
+            cargo_patente=result_c.id_cargo,
+            matricula=gerar_codigo('pm', 5),
+            papel='admin'
+        )
+
+        new_p.set_senha_hash(senha)
+
+        db_session.add(new_p)
+        db_session.commit()
+
+        print("Administrador inicial cadastrado com sucesso!")
+
+    except Exception:
+        db_session.rollback()
+        raise
+
+    finally:
+        db_session.remove()
+
+
 @app.route('/get_policiais', methods=['GET'])
 @jwt_required()
 @role_required("admin")
