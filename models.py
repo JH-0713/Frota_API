@@ -82,7 +82,7 @@ class Viatura(Base):
 
     modelo_fk = relationship("Carro_Modelo", back_populates="viaturas")
     checklists = relationship("Checklist_Turno", back_populates="viatura")
-    ordens_servico = relationship("Ordem_Servico", back_populates="viatura")
+    falhas = relationship("Falha_Viatura", back_populates="viatura")
 
     def serialize(self):
         dados = {
@@ -151,8 +151,7 @@ class Checklist_Turno(Base):
 
     viatura = relationship("Viatura", back_populates="checklists")
     policial = relationship("Policial", back_populates="checklists")
-    ordem_itens = relationship("Ordem_Itens", back_populates="checklist")
-
+    falhas = relationship("Falha_Viatura", back_populates="checklist")
 
     def serialize(self):
         dados = {
@@ -174,20 +173,45 @@ class Checklist_Turno(Base):
         return dados
 
 
+class Falha_Viatura(Base):
+    __tablename__ = 'falha_viatura'
+    id_falha = Column(Integer, primary_key=True)
+    viatura_id = Column(Integer, ForeignKey('viatura.id_viatura'), nullable=False)
+    checklist_id = Column(Integer, ForeignKey('checklist_turno.id_checklist'), nullable=False)
+
+    problema = Column(String(255), nullable=False)
+    status_falha = Column(Enum('pendente','manutencao','resolvida'), default='pendente', nullable=False)
+
+    viatura = relationship("Viatura", back_populates="falhas")
+    checklist = relationship("Checklist_Turno", back_populates="falhas")
+    ordens_servico = relationship("Ordem_Servico", back_populates="falha")
+
+    def serialize(self):
+        dados = {
+            "id_falha": self.id_falha,
+            "viatura": self.viatura.serialize(),
+            "checklist": self.checklist.serialize(),
+            "problema": self.problema,
+            "status_falha": self.status_falha,
+        }
+        return dados
+
 class Ordem_Servico(Base):
     __tablename__ = 'ordem_servico'
     id_ordem = Column(Integer, primary_key=True)
-    viatura_id = Column(Integer, ForeignKey('viatura.id_viatura'))
     policial_id = Column(Integer, ForeignKey('policial.id_policial'))
+    falha_id = Column(Integer, ForeignKey('falha_viatura.id_falha'))
+
+    motivo_cancelamento = Column(Text, nullable=True)
 
     data_abertura = Column(DateTime, nullable=False, default=func.now())
     data_fechamento = Column(DateTime)
 
-    status_os = Column(Enum('solicitada','andamento','concluida','cancelada'), nullable=False)
+    status_os = Column(Enum('identificada','solicitada','aceita','andamento','concluida','cancelada'), nullable=False)
     custo_total = Column(Float, nullable=False, default=0.0)
 
-    viatura = relationship("Viatura", back_populates="ordens_servico")
     policial = relationship("Policial", back_populates="ordens_servico")
+    falha = relationship("Falha_Viatura", back_populates="ordens_servico")
     ordem_itens = relationship("Ordem_Itens", back_populates="ordem")
 
     def serialize(self):
@@ -195,6 +219,10 @@ class Ordem_Servico(Base):
             "id_ordem": self.id_ordem,
             "viatura": self.viatura.serialize(),
             "policial": self.policial.serialize(),
+            "checklist": self.checklist.serialize(),
+            "problema": self.problema,
+            "descricao_problema": self.descricao_problema,
+            "motivo_cancelamento": self.motivo_cancelamento,
             "data_abertura": self.data_abertura,
             "data_fechamento": self.data_fechamento,
             "status_os": self.status_os,
@@ -218,6 +246,6 @@ class Ordem_Itens(Base):
             "id_os_item": self.id_os_item,
             "ordem": self.ordem.serialize(),
             "item": self.item.serialize(),
-
+            "status_item": self.status_item,
         }
         return dados

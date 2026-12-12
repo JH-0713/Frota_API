@@ -259,50 +259,90 @@ class ContagemViatura(RootModel[int]):
     pass
 
 
+class FalhaResposta(BaseModel):
+    id_falha: int
+
+    viatura: ViaturaResposta
+    checklist: ChecklistResposta
+
+    problema: str
+
+    status_falha: Literal[
+        "pendente",
+        "manutencao",
+        "resolvida"
+    ]
+
+
+class ListaFalhasViatura(RootModel[list[FalhaResposta]]):
+    pass
+
+class FalhaViaturaResposta(BaseModel):
+    id_falha: int
+
+    viatura: ViaturaResposta
+    checklist: ChecklistResposta
+
+    problema: str
+
+    status_falha: Literal[
+        "pendente",
+        "manutencao",
+        "resolvida"
+    ]
+
+class FalhaViaturaEntrada(BaseModel):
+    checklist_id: int
 
 class OrdemServicoEntrada(BaseModel):
     viatura_id: int
-    policial_id: int
-
-    tipo_manutencao: Literal[
-        "preventiva",
-        "corretiva"
-    ]
-
-    status_os: Literal[
-        "andamento",
-        "concluida"
-    ]
-
-    custo_total: float
+    checklist_id: int
 
 
 class OrdemServicoResposta(BaseModel):
     id_ordem: int
 
-    viatura: ViaturaResposta
     policial: PolicialResposta
+    falha: FalhaViaturaResposta
+
+    motivo_cancelamento: Optional[str] = None
 
     data_abertura: str
     data_fechamento: Optional[str]
 
-    tipo_manutencao: Literal[
-        "preventiva",
-        "corretiva"
-    ]
-
     status_os: Literal[
+        "solicitada",
+        "aceita",
         "andamento",
-        "concluida"
+        "concluida",
+        "cancelada"
     ]
 
     custo_total: float
 
+class OrdemServicoAtualizar(BaseModel):
+    status_os: Literal[
+        "aceita",
+        "andamento",
+        "concluida",
+        "cancelada"
+    ]
+
+    itens: list[int] = Field(default_factory=list)
+
+    motivo_cancelamento: Optional[str] = None
 
 class ListaOrdens(RootModel[list[OrdemServicoResposta]]):
     pass
 
-class ListaFalhas(RootModel[list[OrdemServicoResposta]]):
+
+class FalhaResposta(BaseModel):
+    motivo: str
+    quantidade: int
+    percentual: float
+
+
+class ListaFalhas(RootModel[list[FalhaResposta]]):
     pass
 
 
@@ -312,13 +352,16 @@ class OrdemItensEntrada(BaseModel):
 
 
 class OrdemItensResposta(BaseModel):
-    id_lista: int
+    id_os_item: int
+
     ordem: OrdemServicoResposta
     item: ItemResposta
 
 
+
 class ListaOrdemItens(RootModel[list[OrdemItensResposta]]):
     pass
+
 
 
 
