@@ -3761,7 +3761,6 @@ def enumerar_rota(s=None):
 
 spec.register(app)
 
-
 if __name__ == '__main__':
     inicializar_admin()
     app.run(debug=True, port=enumerar_rota(1), host='0.0.0.0')
