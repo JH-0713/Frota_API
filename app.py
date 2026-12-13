@@ -3683,7 +3683,6 @@ def pesquisar_itens():
         db_session.rollback()
         return jsonify({'msg': "Erro interno do servidor"}), 500
 
-
 @app.route('/pesquisar_check', methods=['POST'])
 @jwt_required()
 @role_required("admin")
@@ -3761,6 +3760,7 @@ def enumerar_rota(s=None):
         return 5006
 
 spec.register(app)
+
 
 if __name__ == '__main__':
     inicializar_admin()
