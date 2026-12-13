@@ -3751,7 +3751,6 @@ def pesquisar_check():
         db_session.rollback()
         return jsonify({'msg': "Erro interno do servidor"}), 500
 
-
 def enumerar_rota(s=None):
     if s == None:
         porta = 5000 + random.randint(5, 7)

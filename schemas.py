@@ -185,6 +185,7 @@ class PesquisaItem(BaseModel):
 
 # Checklists
 
+
 class ChecklistEntrada(BaseModel):
     viatura_id: int
     policial_id: int

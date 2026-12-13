@@ -196,6 +196,7 @@ class Falha_Viatura(Base):
         }
         return dados
 
+
 class Ordem_Servico(Base):
     __tablename__ = 'ordem_servico'
     id_ordem = Column(Integer, primary_key=True)
