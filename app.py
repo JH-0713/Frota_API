@@ -173,7 +173,7 @@ def inicializar_admin():
         senha = os.getenv('ADMIN_SENHA', '')
 
         # Verifica as credenciais iniciais
-        if not nome or not email or not senha or len(senha) < 12:
+        if not nome or not email or not senha:
             raise RuntimeError(
                 "Configure as credenciais do administrador no .env."
             )
@@ -198,7 +198,6 @@ def inicializar_admin():
 
         # Cadastra o cargo caso não exista
         if not result_c:
-
             result_c = Cargo_Oficial(
                 nome_cargo='Administrador do sistema',
                 categoria='Administrativo'
@@ -309,7 +308,9 @@ def get_viaturas():
     GET /get_viaturas
 
     ### Finalidade:
-    Consulta todas as viaturas, inclusive em alerta ou oficina.
+    Consulta todas as viaturas cadastradas e atualiza seus status
+    conforme as ordens de serviço e os problemas identificados
+    na última checklist de cada viatura.
 
     ### Autenticação:
     JWT obrigatório.
@@ -320,28 +321,128 @@ def get_viaturas():
     ### Parâmetros de Entrada (JSON):
     Não possui corpo JSON.
 
+    ### Regras de atualização dos status:
+    * **oficina:** existe ordem de serviço aceita ou em andamento.
+    * **disponivel:** todas as ordens estão concluídas e todos
+      os problemas identificados na última checklist foram resolvidos.
+    * **alerta:** existem problemas sem resolução ou ordens
+      ainda não concluídas.
+
     ### Respostas (JSON):
     * **200 OK:** `ListaViaturas`.
-    * **400 Bad Request:** `Mensagem`.
-      - Credenciais invalidas
-    * **401 Unauthorized:** `Mensagem`.
-      - Token não informado, inválido ou expirado.
-    * **500 Internal Server Error:** `Mensagem`.
-      - Erro interno do servidor
+      - Lista de viaturas com os status atualizados.
+      - Retorna uma lista vazia caso não existam viaturas.
+    * **401 Unauthorized:** Token não informado, inválido ou expirado.
+    * **500 Internal Server Error:** Erro interno do servidor.
     """
+
     db = db_session()
+
     try:
+        # Consulta todas as viaturas
         sql_v = select(Viatura)
-        result_viatura = db.execute(sql_v).scalars()
-        print('asd', result_viatura)
-        if not result_viatura:
-            return jsonify({'msg': "Credenciais invalidas"}), 400
+
+        result_viatura = db.execute(
+            sql_v
+        ).scalars().all()
+
         lista_v = []
+
         for v in result_viatura:
+
+            # Consulta todas as ordens de serviço relacionadas à viatura
+            ordem_banco = (
+                select(Ordem_Servico)
+                .join(Falha_Viatura, Ordem_Servico.falha_id == Falha_Viatura.id_falha)
+                .where(Falha_Viatura.viatura_id == v.id_viatura))
+
+            lista_ordens = db.execute(ordem_banco).scalars().all()
+
+            problemas = []
+            problemas_concluidos = []
+            em_oficina = False
+
+            # Verifica as ordens de serviço
+            for i in lista_ordens:
+                problema = (i.falha.checklist_id, i.falha.problema)
+
+                if problema not in problemas:
+                    problemas.append(problema)
+
+                if i.status_os == 'concluida':
+                    problemas_concluidos.append(problema)
+
+                if i.status_os in ['aceita', 'andamento']:
+                    em_oficina = True
+
+            # Verifica se todos os problemas possuem ordem concluída
+            todas_ordens = True
+
+            for problema in problemas:
+                if problema not in problemas_concluidos:
+                    todas_ordens = False
+                    break
+
+            # Verifica se existem ordens ainda não concluídas
+            for i in lista_ordens:
+                if i.status_os in ['solicitada', 'aceita', 'andamento']:
+                    todas_ordens = False
+                    break
+
+            # Consulta a checklist mais recente da viatura
+            checklist_banco = (select(Checklist_Turno)
+                               .where(Checklist_Turno.viatura_id == v.id_viatura)
+                               .order_by(Checklist_Turno.id_checklist.desc()))
+            result_check = db.execute(checklist_banco).scalars().first()
+
+            if result_check:
+
+                problemas_atuais = []
+
+                if result_check.nivel_oleo != 'alto':
+                    problemas_atuais.append('nivel_oleo')
+
+                if result_check.status_pneu != 'ok':
+                    problemas_atuais.append('status_pneu')
+
+                if result_check.giroflex == 'falta':
+                    problemas_atuais.append('giroflex')
+
+                if result_check.sirene == 'falta':
+                    problemas_atuais.append('sirene')
+
+                if result_check.radio == 'falta':
+                    problemas_atuais.append('radio')
+
+                if result_check.kit_emergencia == 'falta':
+                    problemas_atuais.append('kit_emergencia')
+
+                if (result_check.relatorio_problema or '').strip().lower() not in ['', 'nenhum']:
+                    problemas_atuais.append('relatorio_problema')
+
+                # Verifica se os problemas da última checklist foram resolvidos
+                for problema in problemas_atuais:
+                    if (result_check.id_checklist, problema) not in problemas_concluidos:
+                        todas_ordens = False
+
+            # Atualiza o status da viatura conforme as condições
+            if em_oficina:
+                v.status_atual = 'oficina'
+            elif todas_ordens:
+                v.status_atual = 'disponivel'
+            else:
+                v.status_atual = 'alerta'
+
+            # Adiciona a viatura atualizada à lista
             lista_v.append(v.serialize())
+
+        # Salva as alterações dos status
+        db.commit()
+
         return jsonify(lista_v), 200
+
     except Exception as e:
-        db_session.rollback()
+        db.rollback()
         print(f'Error: {e}')
         return jsonify({'msg': "Erro interno do servidor"}), 500
 
@@ -2772,10 +2873,6 @@ def put_ordem_servico(var_id):
 
     try:
         # Localiza a viatura relacionada à ordem
-        viatura_id = (
-
-        )
-
         id_v = db_session.execute(
             select(Falha_Viatura.viatura_id)
             .join(Ordem_Servico)
@@ -2789,6 +2886,8 @@ def put_ordem_servico(var_id):
             select(Viatura)
             .where(Viatura.id_viatura == id_v)
             .with_for_update()).scalars().first()
+
+        print('res', result_v.serialize())
 
         # Consulta a ordem de serviço
         result = db_session.execute(
@@ -2809,7 +2908,6 @@ def put_ordem_servico(var_id):
             return jsonify({"msg": "Falha não encontrada"}), 400
 
         if status_os == 'aceita':
-
             # Verifica se a ordem aguarda autorização
             if result.status_os != 'solicitada':
                 return jsonify({"msg": "A ordem não está solicitada"}), 400
@@ -2820,7 +2918,6 @@ def put_ordem_servico(var_id):
             result_v.status_atual = 'oficina'
 
         elif status_os == 'cancelada':
-
             # Verifica se a ordem pode ser cancelada
             if result.status_os != 'solicitada':
                 return jsonify({"msg": "A ordem não está solicitada"}), 400
@@ -2835,7 +2932,6 @@ def put_ordem_servico(var_id):
             result_f.status_falha = 'pendente'
 
         elif status_os == 'andamento':
-
             # Verifica se a ordem foi autorizada
             if result.status_os != 'aceita':
                 return jsonify({"msg": "A ordem precisa ser aceita"}), 400
@@ -2870,7 +2966,6 @@ def put_ordem_servico(var_id):
             result.status_os = 'andamento'
 
         elif status_os == 'concluida':
-
             # Verifica se a manutenção foi iniciada
             if result.status_os != 'andamento':
                 return jsonify({"msg": "A ordem não está em andamento"}), 400
@@ -2884,6 +2979,30 @@ def put_ordem_servico(var_id):
 
         else:
             return jsonify({"msg": "Status inválido"}), 400
+
+        # Verifica se a viatura está na oficina
+        if result_v.status_atual == 'oficina':
+
+            # Consulta todas as ordens de serviço da viatura
+            sql_consulta = (
+                select(Ordem_Servico)
+                .join(Falha_Viatura, Ordem_Servico.falha_id == Falha_Viatura.id_falha)
+                .where(Falha_Viatura.viatura_id == result_v.id_viatura)
+            )
+
+            result_con = db_session.execute(sql_consulta).scalars().all()
+
+            # Verifica se todas as ordens foram concluídas
+            finalizado = True
+
+            for item in result_con:
+                if item.status_os != 'concluida':
+                    finalizado = False
+                    break
+
+            # Libera a viatura caso todas as ordens estejam concluídas
+            if finalizado:
+                result_v.status_atual = 'disponivel'
 
         db_session.commit()
 
@@ -3683,6 +3802,7 @@ def pesquisar_itens():
         db_session.rollback()
         return jsonify({'msg': "Erro interno do servidor"}), 500
 
+
 @app.route('/pesquisar_check', methods=['POST'])
 @jwt_required()
 @role_required("admin")
@@ -3733,6 +3853,11 @@ def pesquisar_check():
     if not check_l:
         return jsonify({"msg": "Nenhuma checklist encontrada"}), 400
 
+    check_l = check_l.strip().upper()
+
+    if not check_l.startswith('VTR-'):
+        check_l = "VTR-" + check_l
+
     try:
         busca = select(Checklist_Turno).where(
             Checklist_Turno.viatura.has(Viatura.prefixo.ilike(f'%{check_l}%'))
@@ -3751,6 +3876,7 @@ def pesquisar_check():
         db_session.rollback()
         return jsonify({'msg': "Erro interno do servidor"}), 500
 
+
 def enumerar_rota(s=None):
     if s == None:
         porta = 5000 + random.randint(5, 7)
@@ -3758,9 +3884,9 @@ def enumerar_rota(s=None):
     else:
         return 5006
 
+
 spec.register(app)
 
 if __name__ == '__main__':
     inicializar_admin()
     app.run(debug=True, port=enumerar_rota(1), host='0.0.0.0')
-
